@@ -17,16 +17,18 @@ from deltona.commands.admin import (
     generate_html_dir_tree_main,
     kconfig_to_commands_main,
     kconfig_to_json_main,
+    list_luks_dead_disks_main,
     patch_bundle_main,
     rclone_bisyncd_main,
     rclone_download_main,
     rclone_drive_changes_main,
     reset_tpm_enrollments_main,
+    show_disks_main,
     slug_rename_main,
     smv_main,
 )
 from deltona.rclone import AlreadyRunning, InvalidCredentials, default_service_name
-from deltona.system import MultipleKeySlots
+from deltona.system import DeadLUKSEntry, MultipleKeySlots, get_disks
 
 if TYPE_CHECKING:
     from click.testing import CliRunner
@@ -74,6 +76,64 @@ def test_reset_tpm_enrollments_main_exception(mocker: MockerFixture, runner: Cli
     result = runner.invoke(reset_tpm_enrollments_main, ['uuid1', '--crypttab', str(fake_crypttab)])
     assert result.exit_code == 0
     assert 'Cannot reset TPM enrolment for' in result.output
+
+
+def test_list_luks_dead_disks_main(mocker: MockerFixture, runner: CliRunner) -> None:
+    mocker.patch('deltona.commands.admin.os.geteuid', return_value=0)
+    mocker.patch('deltona.commands.admin.dead_luks_entries',
+                 return_value=iter((DeadLUKSEntry(is_open=True, name='open', uuid='u1'),
+                                    DeadLUKSEntry(is_open=False, name='gone', uuid='u2'))))
+    result = runner.invoke(list_luks_dead_disks_main)
+    assert result.exit_code == 1
+    assert result.output == 'u1\topen\tOPEN BUT UNBACKED\nu2\tgone\tmissing\n'
+
+
+def test_list_luks_dead_disks_main_none(mocker: MockerFixture, runner: CliRunner) -> None:
+    mocker.patch('deltona.commands.admin.os.geteuid', return_value=0)
+    mocker.patch('deltona.commands.admin.dead_luks_entries', return_value=iter(()))
+    result = runner.invoke(list_luks_dead_disks_main)
+    assert result.exit_code == 0
+    assert not result.output
+
+
+def test_list_luks_dead_disks_main_not_root(mocker: MockerFixture, runner: CliRunner) -> None:
+    mocker.patch('deltona.commands.admin.os.geteuid', return_value=1000)
+    mock_entries = mocker.patch('deltona.commands.admin.dead_luks_entries')
+    result = runner.invoke(list_luks_dead_disks_main)
+    assert result.exit_code == 1
+    assert 'Root privileges are required.' in result.output
+    mock_entries.assert_not_called()
+
+
+@pytest.mark.parametrize(('error', 'message'), [
+    (sp.CalledProcessError(4, ('blkid',), '', 'bad\n'), 'blkid exited with status 4 (bad).'),
+    (FileNotFoundError(2, 'No such file', '/etc/crypttab'), '/etc/crypttab does not exist.'),
+    (FileNotFoundError(2, 'No such file', 'blkid'), 'blkid is not installed.'),
+])
+def test_list_luks_dead_disks_main_errors(mocker: MockerFixture, runner: CliRunner,
+                                          error: Exception, message: str) -> None:
+    mocker.patch('deltona.commands.admin.os.geteuid', return_value=0)
+    mocker.patch('deltona.commands.admin.dead_luks_entries', side_effect=error)
+    result = runner.invoke(list_luks_dead_disks_main)
+    assert result.exit_code == 1
+    assert message in result.output
+
+
+def test_show_disks_main(mocker: MockerFixture, runner: CliRunner, fake_sysfs: tuple[Path,
+                                                                                     Path]) -> None:
+    mocker.patch('deltona.commands.admin.get_disks', side_effect=lambda: get_disks(*fake_sysfs))
+    result = runner.invoke(show_disks_main)
+    assert result.exit_code == 0
+    assert result.output.splitlines() == [
+        ('sdb  [ ------ GB]   --                            --                  '
+         'pci0000:00/0000:00:14.0/usb1/1-1/host6/target6:0:0/6:0:0:0/block/sdb'),
+        ('sda  [____1.0_TB]   Samsung SSD 860 EVO 1TB       S3Z9NB0K123456X     '
+         'pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda /dev/mapper/root'
+         '         ata1'),
+        ('sdc  [ ------ GB]   WDC_WD40EFRX                  --                  '
+         'pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0/block/sdc'
+         '                          ata2'),
+    ]
 
 
 def test_clean_old_kernels_and_modules_main_success(mocker: MockerFixture, runner: CliRunner,

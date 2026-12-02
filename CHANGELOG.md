@@ -29,6 +29,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   configuration with the password in the keyring under service `rclone` and username `config`.
 - `deltona.services` generates timers, hardened system units, environment variables, and
   encrypted credentials.
+- `show-disks` lists SCSI and SATA disks with size, model, serial number, device path,
+  device-mapper device, and ATA port. It reads sysfs and the udev database and does not require
+  privileges. `deltona.system.get_disks()` returns the same information.
+- `list-luks-dead-disks` lists `/etc/crypttab` entries whose LUKS container blkid no longer
+  detects and reports whether each mapping is still open. `deltona.system.dead_luks_entries()`
+  and `live_luks_uuids()` return the same information.
 
 ### Changed
 

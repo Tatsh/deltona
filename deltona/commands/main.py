@@ -46,6 +46,7 @@ _COMMANDS: dict[str, str] = {
     'ke-ebook-ex': 'deltona.commands.media:ke_ebook_ex_main',
     'kill-gamescope': 'deltona.commands.desktop:kill_gamescope_main',
     'kill-wine': 'deltona.commands.wine:kill_wine_main',
+    'list-luks-dead-disks': 'deltona.commands.admin:list_luks_dead_disks_main',
     'merge-dependabot-prs': 'deltona.commands.git:merge_dependabot_prs_main',
     'merge-pre-commit-prs': 'deltona.commands.git:merge_pre_commit_ci_prs_main',
     'mp4json': 'deltona.commands.media:add_info_json_main',
@@ -61,6 +62,7 @@ _COMMANDS: dict[str, str] = {
     'remove-trailing-commas': 'deltona.commands.misc:remove_trailing_commas_main',
     'sanitize': 'deltona.commands.string:sanitize_main',
     'set-wine-fonts': 'deltona.commands.wine:set_wine_fonts_main',
+    'show-disks': 'deltona.commands.admin:show_disks_main',
     'show-info-json': 'deltona.commands.media:display_info_json_main',
     'slug-rename': 'deltona.commands.admin:slug_rename_main',
     'slugify': 'deltona.commands.string:slugify_main',
@@ -86,7 +88,8 @@ _COMMANDS: dict[str, str] = {
 }
 _LINUX_ONLY: frozenset[str] = frozenset({
     'clean-old-kernels-modules', 'connect-g603', 'fix-mime-assocs', 'inhibit-notifications',
-    'kill-gamescope', 'systemd-reset-tpm-cryptenroll', 'wait-for-disc'
+    'kill-gamescope', 'list-luks-dead-disks', 'show-disks', 'systemd-reset-tpm-cryptenroll',
+    'wait-for-disc'
 })
 _NOT_WINDOWS: frozenset[str] = _LINUX_ONLY | frozenset({
     'kill-wine', 'rclone-bisyncd', 'rclone-download', 'set-wine-fonts', 'unregister-wine-assocs',

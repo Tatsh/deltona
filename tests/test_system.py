@@ -3,20 +3,26 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Never
 from unittest import mock
 import os
+import subprocess as sp
 
 import pytest
 
 from deltona.system import (
     POSITION_RE,
     STATE_RE,
+    DeadLUKSEntry,
+    Disk,
     MultipleKeySlots,
+    dead_luks_entries,
     find_bluetooth_device_info_by_name,
+    get_disks,
     get_inhibitor,
     get_kconfig_dict,
     get_kwriteconfig_commands,
     inhibit_notifications,
     kill_gamescope,
     kill_wine,
+    live_luks_uuids,
     pan_connect,
     pan_disconnect,
     patch_macos_bundle_info_plist,
@@ -649,3 +655,71 @@ def test_get_kconfig_dict(mocker: MockerFixture) -> None:
             'StringKey': 'hello'
         }
     }
+
+
+def test_get_disks(fake_sysfs: tuple[Path, Path]) -> None:
+    assert list(get_disks(*fake_sysfs)) == [
+        Disk(ata_port=None,
+             device_path='pci0000:00/0000:00:14.0/usb1/1-1/host6/target6:0:0/6:0:0:0/block/sdb',
+             mapper=None,
+             model=None,
+             name='sdb',
+             serial=None,
+             size=None),
+        Disk(ata_port='ata1',
+             device_path='pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda',
+             mapper='/dev/mapper/root',
+             model='Samsung SSD 860 EVO 1TB',
+             name='sda',
+             serial='S3Z9NB0K123456X',
+             size=1000204886016),
+        Disk(ata_port='ata2',
+             device_path='pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0/block/sdc',
+             mapper=None,
+             model='WDC_WD40EFRX',
+             name='sdc',
+             serial=None,
+             size=None),
+    ]
+
+
+@pytest.mark.parametrize(('returncode', 'stdout', 'expected'), [(0, 'a\nb\n', {'a', 'b'}),
+                                                                (2, '', set())])
+def test_live_luks_uuids(mocker: MockerFixture, returncode: int, stdout: str,
+                         expected: set[str]) -> None:
+    mock_sp_run = mocker.patch('deltona.system.sp.run')
+    mock_sp_run.return_value.returncode = returncode
+    mock_sp_run.return_value.stdout = stdout
+    assert live_luks_uuids() == expected
+    assert mock_sp_run.call_args.args[0] == ('blkid', '-c', '/dev/null', '-o', 'value', '-s',
+                                             'UUID', '-t', 'TYPE=crypto_LUKS')
+
+
+def test_live_luks_uuids_failure(mocker: MockerFixture) -> None:
+    mock_sp_run = mocker.patch('deltona.system.sp.run')
+    mock_sp_run.return_value.returncode = 4
+    mock_sp_run.return_value.stderr = 'bad'
+    with pytest.raises(sp.CalledProcessError) as exc_info:
+        live_luks_uuids()
+    assert exc_info.value.returncode == 4
+    assert exc_info.value.stderr == 'bad'
+
+
+def test_dead_luks_entries(mocker: MockerFixture, tmp_path: Path) -> None:
+    mocker.patch('deltona.system.live_luks_uuids', return_value={'live'})
+    crypttab = tmp_path / 'crypttab'
+    crypttab.write_text('# comment UUID=commented\n'
+                        '#hidden UUID=hidden\n'
+                        '\n'
+                        'short\n'
+                        'byname /dev/sda1 none luks\n'
+                        'alive UUID=live none luks\n'
+                        'open UUID="dead-open" none luks\n'
+                        '  gone UUID=dead-gone none luks\n')
+    mapper = tmp_path / 'mapper'
+    mapper.mkdir()
+    (mapper / 'open').touch()
+    assert list(dead_luks_entries(crypttab, mapper)) == [
+        DeadLUKSEntry(is_open=True, name='open', uuid='dead-open'),
+        DeadLUKSEntry(is_open=False, name='gone', uuid='dead-gone'),
+    ]

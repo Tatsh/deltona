@@ -42,6 +42,47 @@ def raw_body() -> Callable[[str], dict[str, str]]:
     return lambda text: {RAW_BODY_KEY: text}
 
 
+@pytest.fixture
+def fake_sysfs(tmp_path: Path) -> tuple[Path, Path]:
+    """
+    Fake ``/sys/block`` and udev database.
+
+    ``sda`` is an ATA disk with a LUKS partition, ``sdb`` a USB reader with no medium and no udev
+    record, and ``sdc`` a disk with only a plain udev model and a broken device-mapper holder.
+    """
+    devices = tmp_path / 'sys' / 'devices'
+    sys_block = tmp_path / 'sys' / 'block'
+    udev_data = tmp_path / 'run' / 'udev' / 'data'
+    sys_block.mkdir(parents=True)
+    udev_data.mkdir(parents=True)
+    (devices / 'virtual' / 'block' / 'dm-0' / 'dm').mkdir(parents=True)
+    (devices / 'virtual' / 'block' / 'dm-0' / 'dm' / 'name').write_text('root\n')
+    (devices / 'virtual' / 'block' / 'dm-1').mkdir(parents=True)
+    for name, parent, dev, size in (
+        ('sda', 'pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0', '8:0', '1953525168\n'),
+        ('sdb', 'pci0000:00/0000:00:14.0/usb1/1-1/host6/target6:0:0/6:0:0:0', '8:16', '0\n'),
+        ('sdc', 'pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0', '8:32', None),
+    ):
+        block = devices / parent / 'block' / name
+        block.mkdir(parents=True)
+        (block / 'dev').write_text(f'{dev}\n')
+        if size is not None:
+            (block / 'size').write_text(size)
+        (sys_block / name).symlink_to(block)
+    (sys_block / 'sda' / 'sda1' / 'holders').mkdir(parents=True)
+    (sys_block / 'sda' / 'sda1' / 'holders' / 'dm-0').symlink_to(
+        devices / 'virtual' / 'block' / 'dm-0')
+    (sys_block / 'sdc' / 'holders').mkdir()
+    (sys_block / 'sdc' / 'holders' / 'dm-1').symlink_to(devices / 'virtual' / 'block' / 'dm-1')
+    (udev_data / 'b8:0').write_text(
+        'S:disk/by-id/ata-x\n'
+        'E:ID_MODEL=Samsung_SSD_860_EVO_1TB\n'
+        'E:ID_MODEL_ENC=Samsung\\x20SSD\\x20860\\x20EVO\\x201TB\\x20\\x20\n'
+        'E:ID_SERIAL_SHORT=S3Z9NB0K123456X\n')
+    (udev_data / 'b8:32').write_text('E:ID_MODEL=WDC_WD40EFRX\n')
+    return sys_block, udev_data
+
+
 class FakeChromeUserData:
     """Builds a Chrome user data directory on disk for :py:mod:`deltona.chrome` tests."""
     def __init__(self, root: Path) -> None:

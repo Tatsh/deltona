@@ -32,6 +32,7 @@ bika
 binaryornot
 bisync
 bisyncd
+blkid
 blocklisted
 bluez
 bootfile
@@ -97,6 +98,7 @@ dunder
 dyear
 econnrefused
 eeyore
+efrx
 elif
 elses
 encryptor
@@ -145,6 +147,7 @@ gbrpf
 gdocs
 gdrive
 genindex
+geteuid
 gethostname
 getiter
 getuid
@@ -384,6 +387,7 @@ strptime
 suidsgid
 suppressmsgboxes
 syft
+sysfs
 tahoma
 taskkill
 tasklist
@@ -408,6 +412,7 @@ ubyte
 ucwords
 udfdvd
 udvare
+uevent
 uiso
 ultrabold
 ultraiso

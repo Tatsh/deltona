@@ -68,6 +68,8 @@ from deltona.services import KEYRING_CREDENTIAL_NAME
 from deltona.string import slugify
 from deltona.system import (
     MultipleKeySlots,
+    dead_luks_entries,
+    get_disks,
     get_kconfig_dict,
     get_kwriteconfig_commands,
     patch_macos_bundle_info_plist,
@@ -150,6 +152,54 @@ def clean_old_kernels_and_modules_main(path: Path = DEFAULT_KERNEL_LOCATION,
     setup_logging(debug=debug, loggers={'deltona': {}})
     for item in clean_old_kernels_and_modules(path, modules_path, active_kernel_name):
         click.echo(item)
+
+
+@click.command(context_settings=CONTEXT_SETTINGS)
+def show_disks_main() -> None:
+    """
+    Show SCSI and SATA disks.
+
+    Columns are kernel name, size, model, serial number, device path, device-mapper device on the
+    disk or one of its partitions, and ATA port. Spaces in the size column are underscores.
+    Privileges are not required.
+    """
+    for disk in get_disks():
+        size = (f'[{disk.size / 1e12:7.1f} TB]'.replace(' ', '_') if disk.size else '[ ------ GB]')
+        # Each column is one character narrower than its width and followed by a space. A long
+        # value then never joins the next column.
+        click.echo(f'{disk.name:<4} {size:<14} {disk.model or "--":<29} {disk.serial or "--":<19} '
+                   f'{disk.device_path:<19} {disk.mapper or "":<24} {disk.ata_port or ""}'.rstrip())
+
+
+@click.command(context_settings=CONTEXT_SETTINGS)
+def list_luks_dead_disks_main() -> None:
+    """
+    List /etc/crypttab entries whose LUKS container cannot be read.
+
+    Each line is UUID, mapping name, and state, separated by tabs. The state is 'OPEN BUT UNBACKED'
+    when the mapping is still open. A volume with an open but unbacked mapping works until the next
+    reboot. After a reboot, the volume cannot be opened again. Otherwise the state is 'missing'.
+    Exits with status 1 when any entry is listed. Requires root privileges.
+    """  # ruff: ignore[docstring-missing-exception]
+    if os.geteuid() != 0:
+        # Without root, blkid cannot open the disks and every entry would be listed.
+        click.echo('Root privileges are required.', err=True)
+        raise click.Abort
+    try:
+        entries = tuple(dead_luks_entries())
+    except sp.CalledProcessError as e:
+        click.echo(f'blkid exited with status {e.returncode} ({e.stderr.strip()}).', err=True)
+        raise click.Abort from e
+    except FileNotFoundError as e:
+        click.echo(f'{e.filename} is not installed.'
+                   if e.filename == 'blkid' else f'{e.filename} does not exist.',
+                   err=True)
+        raise click.Abort from e
+    for entry in entries:
+        click.echo(
+            f'{entry.uuid}\t{entry.name}\t{"OPEN BUT UNBACKED" if entry.is_open else "missing"}')
+    if entries:
+        raise click.exceptions.Exit(1)
 
 
 @click.command(context_settings=CONTEXT_SETTINGS)

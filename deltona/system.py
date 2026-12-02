@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 from shlex import quote
 from time import sleep
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 import configparser
 import json
 import logging
@@ -24,11 +25,29 @@ from .typing import CDStatus, StrPath, StrPathMustExist
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-__all__ = ('CHROME_DEFAULT_CONFIG_PATH', 'CHROME_DEFAULT_LOCAL_STATE_PATH', 'IS_LINUX',
-           'MultipleKeySlots', 'find_bluetooth_device_info_by_name', 'get_kwriteconfig_commands',
-           'inhibit_notifications', 'kill_gamescope', 'kill_wine', 'pan_connect', 'pan_disconnect',
-           'patch_macos_bundle_info_plist', 'reset_tpm_enrollment', 'slug_rename',
-           'uninhibit_notifications', 'wait_for_disc')
+__all__ = (
+    'CHROME_DEFAULT_CONFIG_PATH',
+    'CHROME_DEFAULT_LOCAL_STATE_PATH',
+    'IS_LINUX',
+    'DeadLUKSEntry',
+    'Disk',
+    'MultipleKeySlots',
+    'dead_luks_entries',
+    'find_bluetooth_device_info_by_name',
+    'get_disks',
+    'get_kwriteconfig_commands',
+    'inhibit_notifications',
+    'kill_gamescope',
+    'kill_wine',
+    'live_luks_uuids',
+    'pan_connect',
+    'pan_disconnect',
+    'patch_macos_bundle_info_plist',
+    'reset_tpm_enrollment',
+    'slug_rename',
+    'uninhibit_notifications',
+    'wait_for_disc',
+)
 
 CDROM_DRIVE_STATUS = 0x5326
 IS_LINUX = sys.platform == 'linux'
@@ -464,3 +483,172 @@ def get_kconfig_dict(file: StrPath = DEFAULT_FILE) -> dict[str, dict[str, str | 
         except KeyError:
             ret[section] = {key: value}
     return ret
+
+
+_ATA_PORT_RE = re.compile(r'/(ata\d+)/')
+_CRYPTTAB_PATH = Path('/etc/crypttab')
+_DEV_MAPPER_PATH = Path('/dev/mapper')
+_SYS_BLOCK_PATH = Path('/sys/block')
+_UDEV_DATA_PATH = Path('/run/udev/data')
+_UDEV_ESCAPE_RE = re.compile(r'\\x([0-9a-fA-F]{2})')
+
+
+class Disk(NamedTuple):
+    """A SCSI or SATA disk."""
+
+    ata_port: str | None
+    """libata port the disk is attached to, such as ``ata1``."""
+    device_path: str
+    """Path of the device relative to ``/sys/devices``."""
+    mapper: str | None
+    """Device-mapper device on the disk or one of its partitions, such as ``/dev/mapper/root``."""
+    model: str | None
+    """Model as udev reports it."""
+    name: str
+    """Kernel name, such as ``sda``."""
+    serial: str | None
+    """Serial number as udev reports it."""
+    size: int | None
+    """Size in bytes, or ``None`` if the disk does not report a medium or the size is unreadable."""
+
+
+def _udev_properties(block: Path, udev_data: Path) -> dict[str, str]:
+    try:
+        lines = (udev_data / f'b{(block / "dev").read_text(encoding="utf-8").strip()}').read_text(
+            encoding='utf-8').splitlines()
+    except OSError:
+        return {}
+    return dict(line[2:].split('=', 1) for line in lines if line.startswith('E:') and '=' in line)
+
+
+def _mapper(block: Path) -> str | None:
+    for holders in (block / 'holders', *(partition / 'holders'
+                                         for partition in sorted(block.glob(f'{block.name}*')))):
+        for holder in sorted(holders.glob('dm-*')):
+            with suppress(OSError):
+                return f'/dev/mapper/{(holder / "dm" / "name").read_text(encoding="utf-8").strip()}'
+    return None
+
+
+def _disk(block: Path, udev_data: Path) -> Disk:
+    resolved = str(block.resolve())
+    properties = _udev_properties(block, udev_data)
+    model = properties.get('ID_MODEL_ENC')
+    try:
+        # The size file counts 512-byte sectors regardless of the logical sector size.
+        size = int((block / 'size').read_text(encoding='utf-8')) * 512
+    except (OSError, ValueError):
+        size = 0
+    return Disk(ata_port=(match[1] if (match := _ATA_PORT_RE.search(resolved)) else None),
+                device_path=resolved.split('/devices/', 1)[-1],
+                mapper=_mapper(block),
+                model=(_UDEV_ESCAPE_RE.sub(lambda m: chr(int(m[1], 16)), model).strip()
+                       if model else properties.get('ID_MODEL')),
+                name=block.name,
+                serial=properties.get('ID_SERIAL_SHORT'),
+                size=size or None)
+
+
+def get_disks(sys_block: Path = _SYS_BLOCK_PATH,
+              udev_data: Path = _UDEV_DATA_PATH) -> Iterator[Disk]:
+    """
+    Get SCSI and SATA disks (``sd*``) sorted by device path.
+
+    Disk information is read from sysfs and the udev database. Privileges are not required. Model
+    and serial number are ``None`` when udev does not have a record of the disk.
+
+    Parameters
+    ----------
+    sys_block : Path
+        The ``/sys/block`` directory.
+    udev_data : Path
+        The udev database directory.
+
+    Yields
+    ------
+    Disk
+        Each disk.
+    """
+    yield from sorted((_disk(block, udev_data) for block in sys_block.glob('sd*')),
+                      key=lambda disk: disk.device_path)
+
+
+class DeadLUKSEntry(NamedTuple):
+    """A ``crypttab`` entry whose LUKS container cannot be read."""
+
+    is_open: bool
+    """
+    Whether the mapping is still open.
+
+    An open mapping over a container that blkid no longer detects uses a master key stored only in
+    the kernel. The mapping works until the next reboot. After a reboot, the volume cannot be
+    opened again.
+    """
+    name: str
+    """Mapping name."""
+    uuid: str
+    """UUID of the LUKS container."""
+
+
+def live_luks_uuids() -> frozenset[str]:
+    """
+    Get the UUIDs of every readable LUKS container.
+
+    Every disk is probed with the ``blkid`` cache bypassed. Symbolic links under
+    ``/dev/disk/by-uuid`` are not used. udev refreshes them only on a uevent, and they remain after
+    a header becomes unreadable. Without root privileges ``blkid`` cannot open the disks and the
+    result is empty.
+
+    Returns
+    -------
+    frozenset[str]
+        The UUIDs.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``blkid`` is not installed.
+    subprocess.CalledProcessError
+        If ``blkid`` fails.
+    """  # ruff: ignore[docstring-extraneous-exception]
+    command = ('blkid', '-c', '/dev/null', '-o', 'value', '-s', 'UUID', '-t', 'TYPE=crypto_LUKS')
+    result = sp.run(command, capture_output=True, check=False, text=True)
+    # blkid exits with 2 when no device matches.
+    if result.returncode not in {0, 2}:
+        raise sp.CalledProcessError(result.returncode, command, result.stdout, result.stderr)
+    return frozenset(result.stdout.split())
+
+
+def dead_luks_entries(crypttab: Path = _CRYPTTAB_PATH,
+                      mapper: Path = _DEV_MAPPER_PATH) -> Iterator[DeadLUKSEntry]:
+    """
+    Get the ``crypttab`` entries specified by UUID whose LUKS container cannot be read.
+
+    Parameters
+    ----------
+    crypttab : Path
+        The ``crypttab`` file.
+    mapper : Path
+        The device-mapper directory.
+
+    Yields
+    ------
+    DeadLUKSEntry
+        Each entry whose container UUID is not returned by :py:func:`live_luks_uuids`.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``crypttab`` does not exist or ``blkid`` is not installed.
+    subprocess.CalledProcessError
+        If ``blkid`` fails.
+    """  # ruff: ignore[docstring-extraneous-exception]
+    lines = crypttab.read_text(encoding='utf-8').splitlines()
+    live = live_luks_uuids()
+    for line in lines:
+        match line.split():
+            case [name, device, *_] if not name.startswith('#') and device.startswith('UUID='):
+                if (uuid := device.removeprefix('UUID=').strip('"')) not in live:
+                    yield DeadLUKSEntry(is_open=(mapper / name).exists(), name=name, uuid=uuid)
+            case _:
+                pass
