@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+### Added
+
+- `chrome-dump` subcommands for LevelDB-backed storage: `list-local-storage`,
+  `list-session-storage`, `list-extension-storage`, `list-indexeddb`, `list-leveldb`, and
+  `dump-leveldb`.
+- `deltona.chrome.leveldb`, a read-only LevelDB reader that does not take the database lock, and
+  `deltona.chrome.storage`, a decoder for Chrome's Local Storage, Session Storage, extension
+  storage, and IndexedDB metadata.
+
 ### Removed
 
 - Support for Python 3.10. Python 3.11 or later is now required.

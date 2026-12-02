@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from rich.console import Console
+from rich.text import Text
 from rich.tree import Tree
 import click
 
@@ -48,7 +49,7 @@ _SEARCH_TERM_COLUMNS = ('term', 'url', 'title')
 
 def _add_bookmark_node(parent: Tree, node: Mapping[str, Any]) -> None:
     label = node['name'] if node['type'] == 'folder' else f"{node['name']} ({node['url']})"
-    branch = parent.add(label)
+    branch = parent.add(Text(label))
     for child in node.get('children', ()):
         _add_bookmark_node(branch, child)
 
@@ -88,7 +89,7 @@ def bookmarks(user_data: ChromeUserData,
         echo_json(flatten_bookmarks(roots))
         return
     if tree:
-        rich_tree = Tree(profile.directory)
+        rich_tree = Tree(Text(profile.directory))
         for root in roots.values():
             _add_bookmark_node(rich_tree, root)
         Console().print(rich_tree)

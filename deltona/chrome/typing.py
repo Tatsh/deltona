@@ -6,11 +6,18 @@ from typing import Literal, NotRequired, TypeAlias
 
 from typing_extensions import TypedDict
 
-__all__ = ('ChromeChannel', 'LocalState', 'LocalStateBrowser', 'LocalStateProfile', 'ProfileInfo')
+__all__ = ('ChromeChannel', 'ExtensionStorageArea', 'LocalState', 'LocalStateBrowser',
+           'LocalStateProfile', 'ProfileInfo')
 
 ChromeChannel: TypeAlias = Literal['beta', 'canary', 'chromium', 'dev', 'stable']
 """
 Release channel of a Chrome or Chromium installation.
+
+:meta hide-value:
+"""
+ExtensionStorageArea: TypeAlias = Literal['local', 'managed', 'sync']
+"""
+A ``chrome.storage`` area backed by a LevelDB database in the profile.
 
 :meta hide-value:
 """

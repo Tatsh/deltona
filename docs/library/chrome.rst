@@ -21,6 +21,10 @@ chrome
    :members:
    :show-inheritance:
 
+.. automodule:: deltona.chrome.leveldb
+   :members:
+   :show-inheritance:
+
 .. automodule:: deltona.chrome.network
    :members:
    :show-inheritance:
@@ -38,6 +42,10 @@ chrome
    :show-inheritance:
 
 .. automodule:: deltona.chrome.settings
+   :members:
+   :show-inheritance:
+
+.. automodule:: deltona.chrome.storage
    :members:
    :show-inheritance:
 

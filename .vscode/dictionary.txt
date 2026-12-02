@@ -1,3 +1,4 @@
+abcdabcd
 acodec
 aesgcm
 ahide
@@ -39,7 +40,9 @@ bootout
 bsky
 burnfree
 burnrariso
+bytewise
 cabac
+cabcd
 caplog
 capsys
 caretbrowsing
@@ -108,8 +111,10 @@ exebak
 executemany
 extdesc
 extname
+extone
 extrabold
 extralight
+exttwo
 faststart
 fetchone
 ffmetadata
@@ -174,6 +179,7 @@ ilong
 imagename
 imgbb
 incits
+indexeddb
 inotify
 inotifywait
 inul
@@ -206,6 +212,7 @@ lastexitcode
 launchable
 lavfi
 legacyvalue
+leveldb
 lextudio
 libcairo
 libera
@@ -230,6 +237,7 @@ mapkit
 maskable
 maxrate
 mcdonalds
+metaaccess
 metaflac
 methname
 mimeapps
@@ -264,6 +272,7 @@ noone
 noqa
 norecursedirs
 norestart
+notadb
 notarytool
 noto
 nullglob
@@ -408,6 +417,8 @@ uninhibit
 unwalkable
 urldecode
 userprofile
+varint
+varints
 vcodec
 vendored
 venv

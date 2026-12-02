@@ -10,6 +10,7 @@ import json
 from rich.console import Console
 from rich.syntax import Syntax
 from rich.table import Table
+from rich.text import Text
 import click
 
 from deltona.chrome import ChromeProfile, ChromeUserData, ProfileNotFound
@@ -174,11 +175,11 @@ def echo_rows(rows: Iterable[Mapping[str, Any]],
         click.echo(f'No {title.lower()} found.', err=True)
         return
     headers = list(columns) if columns else list(materialised[0])
-    table = Table(title=title, header_style='bold', title_justify='left')
+    table = Table(title=Text(title), header_style='bold', title_justify='left')
     for header in headers:
         table.add_column(header.replace('_', ' ').title(), overflow='fold')
     for row in materialised:
-        table.add_row(*(_display(row.get(header)) for header in headers))
+        table.add_row(*(Text(_display(row.get(header))) for header in headers))
     _console().print(table)
 
 
@@ -224,5 +225,5 @@ def echo_tree(data: Any, *, as_json: bool, title: str) -> None:
         return
     text = json.dumps(data, default=_json_default, ensure_ascii=False, indent=2, sort_keys=True)
     console = _console()
-    console.print(f'[bold]{title}[/bold]')
+    console.print(Text(title, style='bold'))
     console.print(Syntax(text, 'json', word_wrap=True))

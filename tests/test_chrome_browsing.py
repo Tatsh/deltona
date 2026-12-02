@@ -501,6 +501,18 @@ def test_bookmarks_tree(runner: CliRunner, chrome_user_data: FakeChromeUserData,
     assert 'Example (https://example.com)' in result.output
 
 
+def test_bookmarks_tree_markup_in_name(runner: CliRunner, chrome_user_data: FakeChromeUserData,
+                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('COLUMNS', '1000')
+    chrome_user_data.add_profile('Default')
+    data = _bookmarks_data()
+    data['roots']['bookmark_bar']['name'] = '[/bold] [red]'
+    chrome_user_data.write_json('Default', 'Bookmarks', data)
+    result = runner.invoke(chrome_dump, [*chrome_user_data.argv, 'bookmarks', '--tree'])
+    assert result.exit_code == 0, result.output
+    assert '[/bold] [red]' in result.output
+
+
 def test_bookmarks_folder_filter(runner: CliRunner, chrome_user_data: FakeChromeUserData) -> None:
     chrome_user_data.add_profile('Default')
     _write_bookmarks(chrome_user_data)

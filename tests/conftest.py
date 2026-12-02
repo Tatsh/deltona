@@ -123,6 +123,83 @@ class FakeChromeUserData:
             connection.close()
         return path
 
+    def write_leveldb(self,
+                      directory: str,
+                      name: str,
+                      table: Sequence[tuple[bytes, bytes | None]] = (),
+                      log: Sequence[tuple[bytes, bytes | None]] = (),
+                      *,
+                      compression: int = 0) -> Path:
+        """
+        Create a LevelDB database inside a profile directory and return its path.
+
+        ``table`` records go into sorted table ``000002.ldb`` with sequence numbers starting at 1,
+        and ``log`` records go into one write batch in ``000003.log`` after them. A ``None`` value
+        writes a deletion. ``compression`` is ``0`` for none or ``1`` for Snappy.
+        """
+        path = self.config_path / directory / name
+        path.mkdir(parents=True, exist_ok=True)
+        entries = sorted(
+            (key, sequence, value) for sequence, (key, value) in enumerate(table, start=1))
+        internal = [(key + ((sequence << 8) | (value is not None)).to_bytes(8, 'little'), value
+                     or b'') for key, sequence, value in entries]
+        table_bytes = _leveldb_table(internal, compression)
+        (path / '000002.ldb').write_bytes(table_bytes)
+        batch = bytearray((len(table) + 1).to_bytes(8, 'little') + len(log).to_bytes(4, 'little'))
+        for key, value in log:
+            batch += bytes((value is not None,)) + _varint(len(key)) + key
+            if value is not None:
+                batch += _varint(len(value)) + value
+        (path / '000003.log').write_bytes(_leveldb_log_record(bytes(batch)))
+        smallest = internal[0][0] if internal else b''
+        largest = internal[-1][0] if internal else b''
+        edit = (b'\x01' + _varint(len(b'leveldb.BytewiseComparator')) +
+                b'leveldb.BytewiseComparator' + b'\x02\x03' + b'\x07\x00\x02' +
+                _varint(len(table_bytes)) + _varint(len(smallest)) + smallest +
+                _varint(len(largest)) + largest)
+        (path / 'MANIFEST-000001').write_bytes(_leveldb_log_record(edit))
+        (path / 'CURRENT').write_text('MANIFEST-000001\n', encoding='utf-8')
+        return path
+
+
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while value >= 0x80:
+        out.append((value & 0x7F) | 0x80)
+        value >>= 7
+    out.append(value)
+    return bytes(out)
+
+
+def _leveldb_log_record(payload: bytes) -> bytes:
+    return b'\x00' * 4 + len(payload).to_bytes(2, 'little') + b'\x01' + payload
+
+
+def _leveldb_block(entries: Sequence[tuple[bytes, bytes]]) -> bytes:
+    out = bytearray()
+    for key, value in entries:
+        out += b'\x00' + _varint(len(key)) + _varint(len(value)) + key + value
+    return bytes(out + (0).to_bytes(4, 'little') + (1).to_bytes(4, 'little'))
+
+
+def _leveldb_table(entries: Sequence[tuple[bytes, bytes]], compression: int) -> bytes:
+    data = _leveldb_block(entries)
+    if compression:
+        # The block is encoded as a Snappy stream of literals, each at most 60 bytes long.
+        chunks = [data[i:i + 60] for i in range(0, len(data), 60)]
+        data = _varint(len(data)) + b''.join(bytes(((len(c) - 1) << 2,)) + c for c in chunks)
+    out = bytearray(data + bytes((compression,)) + b'\x00' * 4)
+    last_key = entries[-1][0] if entries else b''
+    index = _leveldb_block([(last_key, _varint(0) + _varint(len(data)))])
+    index_offset = len(out)
+    out += index + b'\x00' * 5
+    meta_offset = len(out)
+    out += _leveldb_block([]) + b'\x00' * 5
+    handles = (_varint(meta_offset) + _varint(len(_leveldb_block([]))) + _varint(index_offset) +
+               _varint(len(index)))
+    out += handles.ljust(40, b'\x00') + (0xDB4775248B80FB57).to_bytes(8, 'little')
+    return bytes(out)
+
 
 @pytest.fixture
 def chrome_user_data(tmp_path: Path) -> FakeChromeUserData:
