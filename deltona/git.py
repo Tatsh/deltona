@@ -10,7 +10,6 @@ import asyncio
 import logging
 import os
 import re
-import shutil
 import time
 
 from typing_extensions import override
@@ -20,7 +19,6 @@ import gidgethub.abc
 import keyring
 import keyring.errors
 import niquests
-import platformdirs
 
 from .gmail import (
     KEYRING_SERVICE as GMAIL_KEYRING_SERVICE,
@@ -29,21 +27,18 @@ from .gmail import (
     archive_github_pull_request_email,
     get_access_token,
 )
-from .string import pluralize, slugify
+from .string import pluralize
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
-    from pathlib import Path
 
     from git import Repo
-
-    from .services import ServiceKind
 
 __all__ = ('DEFAULT_NOTIFICATION_POLL_SECONDS', 'DEFAULT_SWEEP_SECONDS', 'DEPENDABOT_LOGIN',
            'KEYRING_SERVICE', 'PRE_COMMIT_CI_LOGIN', 'BotMergeError', 'DependabotMergeError',
            'PreCommitCIMergeError', 'convert_git_ssh_url_to_https', 'get_github_default_branch',
            'github_token', 'merge_dependabot_pull_requests', 'merge_pre_commit_ci_pull_requests',
-           'store_token', 'stored_token', 'token_path', 'watch_and_merge')
+           'watch_and_merge')
 
 log = logging.getLogger(__name__)
 
@@ -86,8 +81,6 @@ Login that authors pre-commit.ci pull requests.
 :meta hide-value:
 """
 _NOTIFICATIONS_URL = '/notifications'
-_TOKEN_DIR_MODE = 0o750
-_TOKEN_FILE_MODE = 0o640
 
 _DEPENDABOT_CONFIG_PATHS = ('.github/dependabot.yml', '.github/dependabot.yaml')
 
@@ -564,140 +557,25 @@ async def merge_pre_commit_ci_pull_requests(*,
                                    uses_bot=_uses_pre_commit_ci)
 
 
-def token_path(key: str, kind: ServiceKind | None = None) -> Path:
+def github_token(key: str) -> str | None:
     """
-    Get where the token for a keyring key is kept when there is no keyring to keep it in.
+    Get the GitHub token for a keyring key.
+
+    A systemd service reads the token through the ``keyrings-systemd-creds`` keyring backend.
 
     Parameters
     ----------
     key : str
         Keyring key the token belongs to, which is a username.
-    kind : ServiceKind | None
-        Kind of service the token is for. A ``systemd-system`` service reads the file as another
-        account, so its token belongs where the whole machine can reach it rather than under one
-        home directory.
-
-    Returns
-    -------
-    Path
-        Path to the token file, which does not have to exist.
-    """
-    directory = (platformdirs.site_config_path('deltona')
-                 if kind == 'systemd-system' else platformdirs.user_config_path('deltona'))
-    return directory / f'github-{slugify(key)}.token'
-
-
-def store_token(token: str,
-                key: str,
-                kind: ServiceKind | None = None,
-                *,
-                group: str | None = None,
-                user: str | None = None) -> Path:
-    """
-    Write a token where a daemon without a keyring can read it.
-
-    The file is readable by its owner and its group, and by nobody else, so that a service running
-    as another account can be given the token by group membership alone.
-
-    Parameters
-    ----------
-    token : str
-        The GitHub token.
-    key : str
-        Keyring key the token belongs to, which is a username.
-    kind : ServiceKind | None
-        Kind of service the token is for.
-    group : str | None
-        Group given read access. Defaults to the group the file would be created with.
-    user : str | None
-        Account given ownership. Defaults to the account writing the file.
-
-    Returns
-    -------
-    Path
-        Path the token was written to.
-
-    Raises
-    ------
-    LookupError
-        If ``group`` or ``user`` names an account or group that does not exist.
-    PermissionError
-        If the file cannot be written or its ownership cannot be set. Setting an owner other than
-        the one writing requires privileges.
-    """  # ruff: ignore[docstring-extraneous-exception]
-    path = token_path(key, kind)
-    path.parent.mkdir(mode=_TOKEN_DIR_MODE, parents=True, exist_ok=True)
-    path.parent.chmod(_TOKEN_DIR_MODE)
-    # Created, narrowed, and given away before anything is written to it, so the token is never
-    # readable by anyone it was not meant for, not even for the moment between being written and
-    # being given away. mkdir and touch both have the umask applied to the mode they are given,
-    # which can only remove bits, and neither touches the mode of a file that already exists.
-    path.touch(mode=_TOKEN_FILE_MODE)
-    path.chmod(_TOKEN_FILE_MODE)
-    if owner := {name: value for name, value in (('user', user), ('group', group)) if value}:
-        shutil.chown(path, **owner)
-    if group:
-        # The directory has to be traversable by the group for the file inside it to be reachable,
-        # but it is shared, so it is given the group without being given away.
-        shutil.chown(path.parent, group=group)
-    path.write_text(f'{token.strip()}\n', encoding='utf-8')
-    log.info('Wrote `%s`.', path)
-    return path
-
-
-def stored_token(key: str, kind: ServiceKind | None = None) -> str | None:
-    """
-    Read a token written by :py:func:`store_token`.
-
-    Parameters
-    ----------
-    key : str
-        Keyring key the token belongs to, which is a username.
-    kind : ServiceKind | None
-        Kind of service the token is for. Both locations are tried when this is not given, since a
-        daemon is not told which kind installed it.
 
     Returns
     -------
     str | None
-        The token, or ``None`` if there is no readable file holding one.
-    """
-    for one in ((kind,) if kind is not None else (None, 'systemd-system')):
-        path = token_path(key, one)
-        try:
-            if token := path.read_text(encoding='utf-8').strip():
-                return token
-        except FileNotFoundError:
-            log.debug('No token file at `%s`.', path)
-        except OSError as e:
-            log.warning('Could not read the token at `%s`: %s', path, e)
-    return None
-
-
-def github_token(key: str, kind: ServiceKind | None = None) -> str | None:
-    """
-    Get the GitHub token for a keyring key, from the keyring or from where it was stored.
-
-    The keyring is asked first, so a machine that has one behaves as it always has. A machine
-    without one, which is the usual case for a service running as another account, falls back to
-    the file :py:func:`store_token` wrote.
-
-    Parameters
-    ----------
-    key : str
-        Keyring key the token belongs to, which is a username.
-    kind : ServiceKind | None
-        Kind of service the token is for.
-
-    Returns
-    -------
-    str | None
-        The token, or ``None`` if neither source has one.
+        The token, or ``None`` if the keyring has none or there is no usable keyring.
     """
     with suppress(keyring.errors.KeyringError):
-        if token := keyring.get_password(KEYRING_SERVICE, key):
-            return token
-    return stored_token(key, kind)
+        return keyring.get_password(KEYRING_SERVICE, key)
+    return None
 
 
 async def _seen_notifications(gh: gidgethub.abc.GitHubAPI) -> set[str]:

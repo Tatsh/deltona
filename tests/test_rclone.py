@@ -5,30 +5,35 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 import json
 import logging
+import os
 import subprocess as sp
 import time
 
+import keyring.errors
 import pytest
 
 from deltona.rclone import (
+    RCLONE_KEYRING_SERVICE,
+    RCLONE_KEYRING_USERNAME,
     AlreadyRunning,
     DriveChanges,
     InvalidCredentials,
     access_token,
     bisync,
     check_credentials,
+    config_is_encrypted,
     dedupe,
     default_remote,
     default_service_name,
-    generate_service,
+    download,
     griveignore_filters,
     griveignore_spec,
-    install_service,
     is_drive_remote,
     rclone_config_path,
     recent_changes,
     single_instance,
     sync_once,
+    use_keyring_config_password,
     watch_and_sync,
 )
 
@@ -45,21 +50,63 @@ def test_default_service_name(tmp_path: Path) -> None:
     assert default_service_name(tmp_path / 'My Docs') == 'rclone-bisync-my-docs'
 
 
-def test_generate_service_carries_the_bisync_signal_handling() -> None:
-    text = generate_service('systemd-user', 'x', ('/bin/thing',))
-    # bisync releases its lock file cleanly when interrupted, and takes up to a minute to do so.
-    assert 'KillSignal=SIGINT' in text
-    assert 'TimeoutStopSec=90' in text
-    assert 'Description=Bidirectional rclone sync.' in text
+@pytest.mark.parametrize(('content', 'expected'), [
+    ('# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nabc\n', True),
+    ('[gdrive]\ntype = drive\n', False),
+    (None, False),
+])
+def test_config_is_encrypted(tmp_path: Path, content: str | None, *, expected: bool) -> None:
+    path = tmp_path / 'rclone.conf'
+    if content is not None:
+        path.write_text(content, encoding='utf-8')
+    assert config_is_encrypted(path) is expected
 
 
-def test_install_service_carries_the_bisync_signal_handling(mocker: MockerFixture,
-                                                            tmp_path: Path) -> None:
-    mocker.patch('deltona.services.Path.home', return_value=tmp_path)
-    mocker.patch('deltona.services.enable_service')
+def test_use_keyring_config_password(mocker: MockerFixture,
+                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('RCLONE_CONFIG_PASS', raising=False)
+    monkeypatch.delenv('RCLONE_PASSWORD_COMMAND', raising=False)
+    mock_get = mocker.patch('deltona.rclone.keyring.get_password', return_value='pw')
+    use_keyring_config_password()
+    assert os.environ['RCLONE_CONFIG_PASS'] == 'pw'
+    mock_get.assert_called_once_with(RCLONE_KEYRING_SERVICE, RCLONE_KEYRING_USERNAME)
 
-    path = install_service('systemd-user', 'x', ('/bin/thing',))
-    assert 'KillSignal=SIGINT' in path.read_text(encoding='utf-8')
+
+@pytest.mark.parametrize('variable', ['RCLONE_CONFIG_PASS', 'RCLONE_PASSWORD_COMMAND'])
+def test_use_keyring_config_password_environment_wins(mocker: MockerFixture,
+                                                      monkeypatch: pytest.MonkeyPatch,
+                                                      variable: str) -> None:
+    monkeypatch.delenv('RCLONE_CONFIG_PASS', raising=False)
+    monkeypatch.delenv('RCLONE_PASSWORD_COMMAND', raising=False)
+    monkeypatch.setenv(variable, 'given')
+    mock_get = mocker.patch('deltona.rclone.keyring.get_password', return_value='pw')
+    use_keyring_config_password()
+    assert os.environ[variable] == 'given'
+    mock_get.assert_not_called()
+
+
+@pytest.mark.parametrize('outcome', [{
+    'return_value': None
+}, {
+    'side_effect': keyring.errors.KeyringError
+}])
+def test_use_keyring_config_password_absent(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
+                                            outcome: dict[str, Any]) -> None:
+    monkeypatch.delenv('RCLONE_CONFIG_PASS', raising=False)
+    monkeypatch.delenv('RCLONE_PASSWORD_COMMAND', raising=False)
+    mocker.patch('deltona.rclone.keyring.get_password', **outcome)
+    use_keyring_config_password()
+    assert 'RCLONE_CONFIG_PASS' not in os.environ
+
+
+def test_download(mocker: MockerFixture, tmp_path: Path) -> None:
+    mock_run = mocker.patch('deltona.rclone.sp.run')
+    local = tmp_path / 'a' / 'b'
+    download('gdrive:D', local, ('--fast-list',))
+    assert local.is_dir()
+    assert mock_run.call_args.args[0] == ('rclone', 'copy', 'gdrive:D', str(local),
+                                          '--drive-skip-gdocs', '--fast-list')
+    assert mock_run.call_args.kwargs['check'] is True
 
 
 def test_griveignore_spec_absent(tmp_path: Path) -> None:

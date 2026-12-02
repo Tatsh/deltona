@@ -601,6 +601,11 @@ class FakeGitHub:
 
 
 @pytest.fixture
+def empty_keyring(mocker: MockerFixture) -> None:
+    mocker.patch('keyring.get_password', return_value=None)
+
+
+@pytest.fixture
 def fake_github(mocker: MockerFixture) -> FakeGitHub:
     fake = FakeGitHub()
     mocker.patch('niquests.AsyncSession', return_value=_FakeAsyncSession(fake))

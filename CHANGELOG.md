@@ -17,9 +17,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `deltona.chrome.leveldb`, a read-only LevelDB reader that does not take the database lock, and
   `deltona.chrome.storage`, a decoder for Chrome's Local Storage, Session Storage, extension
   storage, and IndexedDB metadata.
+- `--generate-service`, `--install-service`, and `--uninstall-service` on `merge-dependabot-prs`,
+  `merge-pre-commit-prs`, `rclone-bisyncd`, and `rclone-download`. Each prints, installs, or
+  removes the service the command runs as (systemd system, systemd user, or launchd), then exits.
+  Installing a systemd service encrypts the secrets it needs from the keyring into a `systemd-creds`
+  credential. The merge commands and `rclone-bisyncd` read the credential through
+  `keyrings-systemd-creds`. Install `keyrings-systemd-creds` beside deltona.
+- `rclone-download`, a one-way `rclone copy` that never deletes local files. As a service it runs
+  on a timer every `--interval` seconds.
+- `rclone-bisyncd`, `rclone-download`, and `rclone-drive-changes` unlock an encrypted rclone
+  configuration with the password in the keyring under service `rclone` and username `config`.
+- `deltona.services` generates timers, hardened system units, environment variables, and
+  encrypted credentials.
+
+### Changed
+
+- `--sweep` and `--watch` on the merge commands are ordinary options rather than service options.
+- `deltona.git.github_token()` reads only the keyring and no longer takes `kind`.
 
 ### Removed
 
+- `make-rclone-bisync-service` and `remove-rclone-bisync-service`. Use
+  `rclone-bisyncd --install-service` and `rclone-bisyncd --uninstall-service`.
+- `--api-key`, `--service-group`, and `--dry-run` on the merge commands, and
+  `deltona.git.store_token()`, `stored_token()`, and `token_path()`. A service reads its token from
+  an encrypted credential instead of a token file. Use `--generate-service` to preview a service.
+- `deltona.rclone.generate_service()` and `install_service()`. Pass
+  `deltona.rclone.BISYNC_SERVICE_LINES` to `deltona.services` instead.
 - Support for Python 3.10. Python 3.11 or later is now required.
 - The `timeout` parameter of `deltona.media.cddb_query()`. Each HTTP request still times out after
   5 seconds. Wrap the call in `asyncio.timeout()` for an overall limit.

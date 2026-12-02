@@ -6,12 +6,11 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import sleep
-from typing import TYPE_CHECKING, Any, NamedTuple, get_args
+from typing import TYPE_CHECKING, Any
 import getpass
 import os
 import re
 import shutil
-import subprocess as sp
 import webbrowser
 
 from bascom import setup_logging
@@ -19,10 +18,18 @@ import anyio
 import click
 
 from deltona.actions import find_retryable_runs, rerun_failed_jobs
+from deltona.commands.service_flags import (
+    ServicePlan,
+    ServiceSettings,
+    keyring_credential,
+    keyring_secret,
+    service_flags,
+)
 from deltona.constants import CONTEXT_SETTINGS
 from deltona.git import (
     DEFAULT_SWEEP_SECONDS,
     DEPENDABOT_LOGIN,
+    KEYRING_SERVICE,
     PRE_COMMIT_CI_LOGIN,
     BotMergeError,
     DependabotMergeError,
@@ -32,8 +39,6 @@ from deltona.git import (
     github_token,
     merge_dependabot_pull_requests,
     merge_pre_commit_ci_pull_requests,
-    store_token,
-    token_path,
     watch_and_merge,
 )
 from deltona.gmail import (
@@ -43,14 +48,7 @@ from deltona.gmail import (
     GmailError,
     authorize,
 )
-from deltona.services import (
-    ServiceKind,
-    default_service_kind,
-    generate_service,
-    install_service,
-    service_path,
-    uninstall_service,
-)
+from deltona.services import KEYRING_CREDENTIAL_NAME
 from deltona.string import pluralize, slugify
 
 if TYPE_CHECKING:
@@ -222,100 +220,9 @@ def _authorize_gmail(ctx: click.Context, _param: click.Parameter,
     ctx.exit()
 
 
-_SERVICE_KINDS = get_args(ServiceKind)
-_SERVICE_META = 'deltona.service'
-
-
-class _ServiceOptions(NamedTuple):
-    """How the daemon is installed and run."""
-
-    api_key: str | None = None
-    """Token to store for a machine with no keyring."""
-    dry_run: bool = False
-    """Print the definition instead of writing it."""
-    install: bool = False
-    """Install the service."""
-    kind: ServiceKind | None = None
-    """Kind of service manager. Defaults to the one native to this platform."""
-    name: str | None = None
-    """Service name."""
-    no_enable: bool = False
-    """Write the definition without starting anything."""
-    service_group: str | None = None
-    """Group given read access to a stored token."""
-    service_user: str | None = None
-    """Account a ``systemd-system`` service runs as."""
-    sweep: float = DEFAULT_SWEEP_SECONDS
-    """Longest wait between passes over every repository."""
-    uninstall: bool = False
-    """Remove the service."""
-    watch: bool = False
-    """Keep running rather than making one pass."""
-
-
-def _collect(ctx: click.Context, param: click.Parameter, value: Any) -> Any:
-    # Kept off the command signature, which would otherwise carry eleven more parameters that only
-    # ever travel together.
-    ctx.meta.setdefault(_SERVICE_META, {})[str(param.name)] = value
-    return value
-
-
-def _service_option(*param_decls: str, **kwargs: Any) -> Callable[..., Any]:
-    return click.option(*param_decls, callback=_collect, expose_value=False, **kwargs)
-
-
-def _service_options(func: Callable[..., None]) -> Callable[..., None]:
-    for option in reversed(
-        (_service_option('--api-key',
-                         envvar='DELTONA_GITHUB_API_KEY',
-                         help='GitHub token to store for a machine with no keyring, readable only'
-                         ' by the account and group the service runs as. Giving it as'
-                         ' DELTONA_GITHUB_API_KEY keeps it out of the shell history.'),
-         _service_option('--install-service',
-                         'install',
-                         is_flag=True,
-                         help='Install a service that merges whenever a pull request is notified'
-                         ' about, then exit.'),
-         _service_option('-k',
-                         '--kind',
-                         type=click.Choice(_SERVICE_KINDS),
-                         help='Service manager to target. Defaults to the one native to this'
-                         ' platform.'),
-         _service_option('--dry-run',
-                         is_flag=True,
-                         help='Print what would be written or removed instead of doing it.'),
-         _service_option('--name',
-                         help='Service name. Defaults to a name based on the command and'
-                         ' --username.'),
-         _service_option('--no-enable',
-                         is_flag=True,
-                         help='Write the service definition without starting anything.'),
-         _service_option('--service-group', help='Group given read access to the stored token.'),
-         _service_option('--service-user', help='Account a systemd-system service runs as.'),
-         _service_option('--sweep',
-                         default=DEFAULT_SWEEP_SECONDS,
-                         show_default=True,
-                         type=float,
-                         help='Longest wait in seconds between passes over every repository.'),
-         _service_option('--uninstall-service',
-                         'uninstall',
-                         is_flag=True,
-                         help='Remove the installed service and exit.'),
-         _service_option('-w',
-                         '--watch',
-                         is_flag=True,
-                         help='Keep running, merging whenever the bot opens a pull request.'))):
-        func = option(func)
-    return func
-
-
-def _service_settings() -> _ServiceOptions:
-    return _ServiceOptions(**click.get_current_context().meta.get(_SERVICE_META, {}))
-
-
-def _service_name(name: str | None, program: str, username: str) -> str:
+def _service_name(program: str, username: str) -> str:
     # The username is part of the name so that one machine can run a service per GitHub account.
-    return name or f'{program}-{slugify(username)}'
+    return f'{program}-{slugify(username)}'
 
 
 def _daemon_command(program: str, username: str, *, forwarded: Mapping[str, Any],
@@ -336,135 +243,58 @@ def _daemon_command(program: str, username: str, *, forwarded: Mapping[str, Any]
     return command
 
 
-def _remove_service(kind: ServiceKind, name: str, *, dry_run: bool) -> None:
-    if dry_run:
-        click.echo(f'Would remove {service_path(kind, name)}.')
-        return
-    if (removed := uninstall_service(kind, name)) is None:
-        click.echo(f'No {kind} service named {name}.', err=True)
-        raise click.exceptions.Exit(1)
-    click.echo(f'Removed {removed}.')
-
-
-def _resolve_service_token(username: str, kind: ServiceKind, service: _ServiceOptions) -> None:
-    if service.api_key:
-        if service.dry_run:
-            click.echo(f'Would store the token at {token_path(username, kind)}.', err=True)
-            return
-        store_token(service.api_key,
-                    username,
-                    kind,
-                    group=service.service_group,
-                    user=service.service_user)
-        return
-    if github_token(username, kind) is None:
-        click.echo(
-            f'No token for {username} in the keyring or at {token_path(username, kind)}. Pass'
-            ' --api-key to store one.',
-            err=True)
-        raise click.Abort
-
-
-def _add_service(program: str, username: str, kind: ServiceKind, name: str, *,
-                 forwarded: Mapping[str, Any], service: _ServiceOptions) -> None:
-    _resolve_service_token(username, kind, service)
-    command = _daemon_command(program, username, forwarded=forwarded, sweep=service.sweep)
-    description = f'Merge bot pull requests on GitHub for {username}.'
-    if service.dry_run:
-        click.echo(
-            generate_service(kind,
-                             name,
-                             command,
-                             description=description,
-                             user=service.service_user))
-        return
-    path = install_service(kind,
-                           name,
-                           command,
-                           description=description,
-                           enable=not service.no_enable,
-                           user=service.service_user)
-    click.echo(f'Installed {path}.')
-
-
-def _handle_service(program: str, username: str, *, forwarded: Mapping[str, Any],
-                    service: _ServiceOptions) -> bool:
-    """
-    Install or remove the service, if either was asked for.
-
-    Parameters
-    ----------
-    program : str
-        Console script the service runs.
-    username : str
-        Keyring key the service reads its token under.
-    forwarded : Mapping[str, Any]
-        Options passed on to the daemon, keyed on the flag that carries them.
-    service : _ServiceOptions
-        How the service is installed and run.
-
-    Returns
-    -------
-    bool
-        Whether the command has done its work and should stop.
-    """  # ruff: ignore[docstring-missing-exception]
-    if service.install and service.uninstall:
-        msg = '--install-service and --uninstall-service cannot both be given.'
-        raise click.UsageError(msg)
-    if not service.install and not service.uninstall:
-        # These do nothing on their own, and --dry-run silently meaning "merge for real" is the
-        # worst of the ways that could be taken.
-        if given := [
-                flag
-                for flag, value in (('--api-key', service.api_key), ('--dry-run', service.dry_run),
-                                    ('--name', service.name), ('--no-enable', service.no_enable),
-                                    ('--service-group', service.service_group),
-                                    ('--service-user', service.service_user)) if value
-        ]:
-            msg = (f'{", ".join(given)} {pluralize(len(given), "is", "are")} only used with'
-                   ' --install-service.')
+def _merge_bot_service(program: str) -> Callable[[click.Context, ServiceSettings], ServicePlan]:
+    def build(ctx: click.Context, settings: ServiceSettings) -> ServicePlan:
+        params = ctx.params
+        username: str = params['username']
+        email: str | None = params.get('email')
+        if params['archive_email'] and not email:
+            # The credential can only include Gmail credentials for an address given here.
+            msg = 'A service that archives email requires --email.'
             raise click.UsageError(msg)
-        return False
-    kind = service.kind or default_service_kind()
-    name = _service_name(service.name, program, username)
-    try:
-        if service.uninstall:
-            _remove_service(kind, name, dry_run=service.dry_run)
-        else:
-            _add_service(program, username, kind, name, forwarded=forwarded, service=service)
-    except sp.CalledProcessError as e:
-        click.echo(f'Failed to {"remove" if service.uninstall else "enable"} {name}.', err=True)
-        raise click.Abort from e
-    except FileNotFoundError as e:
-        click.echo(f'{e.filename} is not installed.', err=True)
-        raise click.Abort from e
-    except (LookupError, PermissionError) as e:
-        click.echo(str(e), err=True)
-        raise click.Abort from e
-    return True
+        secrets: dict[str, Mapping[str, Callable[[], str]]] = {
+            KEYRING_SERVICE: {
+                username:
+                    partial(keyring_secret, KEYRING_SERVICE, username,
+                            f'GitHub token for {username}')
+            }
+        }
+        if email:
+            secrets[GMAIL_KEYRING_SERVICE] = {
+                email:
+                    partial(keyring_secret, GMAIL_KEYRING_SERVICE, email,
+                            f'Google credentials JSON for {email}, as --authorize-gmail stored it')
+            }
+        return ServicePlan(command=_daemon_command(program,
+                                                   username,
+                                                   forwarded={
+                                                       '-A': params['archive_email'],
+                                                       '-b': params['base_url'],
+                                                       '-E': email,
+                                                       '-M': params['max_concurrent_http_requests'],
+                                                       '-N': params['mark_notifications_done'],
+                                                       '-r': params['repos'] or None,
+                                                       '--concurrency': params['concurrency'],
+                                                       '--delay': params['delay']
+                                                   },
+                                                   sweep=params['sweep']),
+                           name=settings.name or _service_name(program, username),
+                           options={
+                               'description': f'Merge bot pull requests on GitHub for {username}.',
+                               'harden': True,
+                               'user': settings.service_user
+                           },
+                           secrets={KEYRING_CREDENTIAL_NAME: partial(keyring_credential, secrets)})
+
+    return build
 
 
 def _run_merge_command(merge: Callable[..., Awaitable[None]], error_class: type[BotMergeError], *,
                        archive_email: bool, base_url: str | None, bot_login: str, concurrency: int,
                        delay: float, email: str | None, mark_notifications_done: bool,
-                       max_concurrent_http_requests: int, program: str, repos: tuple[str, ...],
-                       username: str) -> None:
-    service = _service_settings()
-    if _handle_service(program,
-                       username,
-                       forwarded={
-                           '-A': archive_email,
-                           '-b': base_url,
-                           '-E': email,
-                           '-M': max_concurrent_http_requests,
-                           '-N': mark_notifications_done,
-                           '-r': repos or None,
-                           '--concurrency': concurrency,
-                           '--delay': delay
-                       },
-                       service=service):
-        return
-    if not (token := github_token(username, service.kind)):
+                       max_concurrent_http_requests: int, repos: tuple[str, ...], sweep: float,
+                       username: str, watch: bool) -> None:
+    if not (token := github_token(username)):
         click.echo('No token.', err=True)
         raise click.Abort
 
@@ -479,13 +309,13 @@ def _run_merge_command(merge: Callable[..., Awaitable[None]], error_class: type[
                        repos=current_repos,
                        token=token)
 
-    if service.watch:
+    if watch:
         anyio.run(
             partial(watch_and_merge,
                     make_runner(repos or None),
                     base_url=base_url,
                     bot_login=bot_login,
-                    sweep=service.sweep,
+                    sweep=sweep,
                     token=token))
         return
     _run_bot_merge_or_abort(make_runner, repos or None, error_class, delay, email)
@@ -508,48 +338,70 @@ def _run_bot_merge_or_abort(make_runner: Callable[[tuple[str, ...] | None],
         raise click.Abort from e
 
 
+def _merge_options(func: Callable[..., None]) -> Callable[..., None]:
+    for option in reversed((
+            click.option('-A',
+                         '--archive-email',
+                         is_flag=True,
+                         help='Archive the Gmail thread for each merged pull request.'),
+            click.option('--authorize-gmail',
+                         callback=_authorize_gmail,
+                         expose_value=False,
+                         is_flag=True,
+                         help='Only authorise Gmail access and store the credentials, then exit.'),
+            click.option('-b', '--base-url', help='Base URL for enterprise.'),
+            click.option(
+                '--client-secret',
+                is_eager=True,
+                type=click.Path(dir_okay=False, exists=True, path_type=Path),
+                help='Client secret JSON from the Google Cloud console, for --authorize-gmail.'),
+            click.option('-d', '--debug', is_eager=True, is_flag=True, help='Enable debug output.'),
+            click.option('--delay',
+                         type=float,
+                         default=120,
+                         help='Delay in seconds between attempts.'),
+            click.option(
+                '-E',
+                '--email',
+                is_eager=True,
+                help='Email address to archive mail for. Defaults to the GitHub account address.'),
+            click.option('--concurrency',
+                         type=int,
+                         default=os.cpu_count() or 1,
+                         help='Maximum number of repositories processed in parallel.'),
+            click.option('-M',
+                         '--max-concurrent-http-requests',
+                         type=int,
+                         default=3,
+                         help='Hard cap on simultaneous in-flight HTTP requests.'),
+            click.option('-N',
+                         '--mark-notifications-done',
+                         is_flag=True,
+                         help='Mark the GitHub notification for each merged pull request as done.'),
+            click.option('-r',
+                         '--repo',
+                         'repos',
+                         multiple=True,
+                         help='Specific repository to process as NAME or OWNER/NAME. '
+                         'May be passed multiple times.'),
+            click.option('--sweep',
+                         default=DEFAULT_SWEEP_SECONDS,
+                         show_default=True,
+                         type=float,
+                         help='Longest wait in seconds between passes over every repository.'),
+            click.option('-u', '--username', default=getpass.getuser(), help='Username.'),
+            click.option('-w',
+                         '--watch',
+                         is_flag=True,
+                         help='Run continuously, merging whenever the bot opens a pull request.'),
+    )):
+        func = option(func)
+    return func
+
+
 @click.command(context_settings=CONTEXT_SETTINGS)
-@click.option('-A',
-              '--archive-email',
-              is_flag=True,
-              help='Archive the Gmail thread for each merged pull request.')
-@click.option('--authorize-gmail',
-              callback=_authorize_gmail,
-              expose_value=False,
-              is_flag=True,
-              help='Only authorise Gmail access and store the credentials, then exit.')
-@click.option('-b', '--base-url', help='Base URL for enterprise.')
-@click.option('--client-secret',
-              is_eager=True,
-              type=click.Path(dir_okay=False, exists=True, path_type=Path),
-              help='Client secret JSON from the Google Cloud console, for --authorize-gmail.')
-@click.option('-d', '--debug', is_eager=True, is_flag=True, help='Enable debug output.')
-@click.option('--delay', type=float, default=120, help='Delay in seconds between attempts.')
-@click.option('-E',
-              '--email',
-              is_eager=True,
-              help='Email address to archive mail for. Defaults to the GitHub account address.')
-@click.option('--concurrency',
-              type=int,
-              default=os.cpu_count() or 1,
-              help='Maximum number of repositories processed in parallel.')
-@click.option('-M',
-              '--max-concurrent-http-requests',
-              type=int,
-              default=3,
-              help='Hard cap on simultaneous in-flight HTTP requests.')
-@click.option('-N',
-              '--mark-notifications-done',
-              is_flag=True,
-              help='Mark the GitHub notification for each merged pull request as done.')
-@click.option('-r',
-              '--repo',
-              'repos',
-              multiple=True,
-              help='Specific repository to process as NAME or OWNER/NAME. '
-              'May be passed multiple times.')
-@click.option('-u', '--username', default=getpass.getuser(), help='Username.')
-@_service_options
+@service_flags(_merge_bot_service('merge-dependabot-prs'))
+@_merge_options
 def merge_dependabot_prs_main(
         username: str,
         repos: tuple[str, ...] = (),
@@ -560,10 +412,12 @@ def merge_dependabot_prs_main(
         email: str | None = None,
         # Consumed by the --authorize-gmail callback.
         client_secret: Path | None = None,  # ruff:ignore[unused-function-argument]
+        sweep: float = DEFAULT_SWEEP_SECONDS,
         *,
         archive_email: bool = False,
         debug: bool = False,
-        mark_notifications_done: bool = False) -> None:
+        mark_notifications_done: bool = False,
+        watch: bool = False) -> None:
     """
     Merge pull requests made by Dependabot on GitHub.
 
@@ -571,6 +425,10 @@ def merge_dependabot_prs_main(
     every repository every --sweep seconds regardless. A notification arrives only for a repository
     the account is subscribed to and has new pull request notifications enabled for, so the sweep
     is what makes the daemon correct rather than merely quick.
+
+    A systemd service reads the GitHub token, and the Gmail credentials for --email, from an
+    encrypted credential that --install-service fills from the keyring. The service needs
+    keyrings-systemd-creds installed beside deltona.
     """
     setup_logging(debug=debug,
                   loggers={
@@ -591,53 +449,15 @@ def merge_dependabot_prs_main(
                        email=email,
                        mark_notifications_done=mark_notifications_done,
                        max_concurrent_http_requests=max_concurrent_http_requests,
-                       program='merge-dependabot-prs',
                        repos=repos,
-                       username=username)
+                       sweep=sweep,
+                       username=username,
+                       watch=watch)
 
 
 @click.command(context_settings=CONTEXT_SETTINGS)
-@click.option('-A',
-              '--archive-email',
-              is_flag=True,
-              help='Archive the Gmail thread for each merged pull request.')
-@click.option('--authorize-gmail',
-              callback=_authorize_gmail,
-              expose_value=False,
-              is_flag=True,
-              help='Only authorise Gmail access and store the credentials, then exit.')
-@click.option('-b', '--base-url', help='Base URL for enterprise.')
-@click.option('--client-secret',
-              is_eager=True,
-              type=click.Path(dir_okay=False, exists=True, path_type=Path),
-              help='Client secret JSON from the Google Cloud console, for --authorize-gmail.')
-@click.option('-d', '--debug', is_eager=True, is_flag=True, help='Enable debug output.')
-@click.option('--delay', type=float, default=120, help='Delay in seconds between attempts.')
-@click.option('-E',
-              '--email',
-              is_eager=True,
-              help='Email address to archive mail for. Defaults to the GitHub account address.')
-@click.option('--concurrency',
-              type=int,
-              default=os.cpu_count() or 1,
-              help='Maximum number of repositories processed in parallel.')
-@click.option('-M',
-              '--max-concurrent-http-requests',
-              type=int,
-              default=3,
-              help='Hard cap on simultaneous in-flight HTTP requests.')
-@click.option('-N',
-              '--mark-notifications-done',
-              is_flag=True,
-              help='Mark the GitHub notification for each merged pull request as done.')
-@click.option('-r',
-              '--repo',
-              'repos',
-              multiple=True,
-              help='Specific repository to process as NAME or OWNER/NAME. '
-              'May be passed multiple times.')
-@click.option('-u', '--username', default=getpass.getuser(), help='Username.')
-@_service_options
+@service_flags(_merge_bot_service('merge-pre-commit-prs'))
+@_merge_options
 def merge_pre_commit_ci_prs_main(
         username: str,
         repos: tuple[str, ...] = (),
@@ -648,10 +468,12 @@ def merge_pre_commit_ci_prs_main(
         email: str | None = None,
         # Consumed by the --authorize-gmail callback.
         client_secret: Path | None = None,  # ruff:ignore[unused-function-argument]
+        sweep: float = DEFAULT_SWEEP_SECONDS,
         *,
         archive_email: bool = False,
         debug: bool = False,
-        mark_notifications_done: bool = False) -> None:
+        mark_notifications_done: bool = False,
+        watch: bool = False) -> None:
     """
     Merge pull requests made by pre-commit.ci on GitHub.
 
@@ -659,6 +481,10 @@ def merge_pre_commit_ci_prs_main(
     every repository every --sweep seconds regardless. A notification arrives only for a repository
     the account is subscribed to and has new pull request notifications enabled for, so the sweep
     is what makes the daemon correct rather than merely quick.
+
+    A systemd service reads the GitHub token, and the Gmail credentials for --email, from an
+    encrypted credential that --install-service fills from the keyring. The service needs
+    keyrings-systemd-creds installed beside deltona.
     """
     setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})
     _run_merge_command(merge_pre_commit_ci_pull_requests,
@@ -671,9 +497,10 @@ def merge_pre_commit_ci_prs_main(
                        email=email,
                        mark_notifications_done=mark_notifications_done,
                        max_concurrent_http_requests=max_concurrent_http_requests,
-                       program='merge-pre-commit-prs',
                        repos=repos,
-                       username=username)
+                       sweep=sweep,
+                       username=username,
+                       watch=watch)
 
 
 def _describe(candidate: RetryCandidate) -> str:

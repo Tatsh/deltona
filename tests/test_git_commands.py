@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+import json
 import re
 import subprocess as sp
 
@@ -636,151 +637,147 @@ def test_retry_gh_jobs_main_passes_since_through(mocker: MockerFixture, runner: 
     assert mock_find.call_args.kwargs['since'] == '2026-01-02'
 
 
-@pytest.mark.parametrize('command', [merge_dependabot_prs_main, merge_pre_commit_ci_prs_main])
-def test_merge_prs_main_install_service_dry_run(mocker: MockerFixture, runner: CliRunner,
-                                                command: click.Command, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path)
-    mock_install = mocker.patch('deltona.commands.git.install_service')
-    mock_store = mocker.patch('deltona.commands.git.store_token')
+@pytest.mark.parametrize(('command', 'program'),
+                         [(merge_dependabot_prs_main, 'merge-dependabot-prs'),
+                          (merge_pre_commit_ci_prs_main, 'merge-pre-commit-prs')])
+def test_merge_prs_main_generate_service(mocker: MockerFixture, runner: CliRunner,
+                                         command: click.Command, program: str) -> None:
+    mocker.patch('deltona.commands.git.shutil.which', return_value=None)
+    mock_get = mocker.patch('keyring.get_password')
+    mock_merge = mocker.patch('deltona.commands.git.anyio.run')
 
-    result = runner.invoke(
-        command, ['--install-service', '--dry-run', '-k', 'systemd-user', '--api-key', 'T'])
+    # The action is typed before the values it reads.
+    result = runner.invoke(command, ['--generate-service', '-k', 'systemd-system', '-u', 'alice'])
     assert result.exit_code == 0, result.output
-    assert 'ExecStart=' in result.output
-    assert '--watch' in result.output
-    # A dry run writes nothing at all, the token included.
-    mock_install.assert_not_called()
-    mock_store.assert_not_called()
+    assert f'ExecStart={program} --watch -u alice --sweep' in result.output
+    assert ('LoadCredentialEncrypted=keyring:/etc/credstore.encrypted/'
+            f'{program}-alice.keyring') in result.output
+    assert 'ProtectSystem=strict' in result.output
+    # Secrets are only read when installing.
+    mock_get.assert_not_called()
+    mock_merge.assert_not_called()
 
 
-def test_merge_prs_main_install_service(mocker: MockerFixture, runner: CliRunner,
-                                        tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path)
-    mock_store = mocker.patch('deltona.commands.git.store_token')
-    mock_install = mocker.patch('deltona.commands.git.install_service',
+@pytest.mark.parametrize(('args', 'expected'), [
+    ([], {
+        'tmu-github-api': {
+            'alice': 'secret'
+        }
+    }),
+    (['-A', '-E', 'a@example.com'], {
+        'deltona:mpr:google': {
+            'a@example.com': 'secret'
+        },
+        'tmu-github-api': {
+            'alice': 'secret'
+        }
+    }),
+])
+def test_merge_prs_main_install_service(mocker: MockerFixture, runner: CliRunner, tmp_path: Path,
+                                        args: list[str], expected: dict[str, Any]) -> None:
+    mocker.patch('keyring.get_password', return_value='secret')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
                                 return_value=tmp_path / 'x.service')
 
     result = runner.invoke(merge_dependabot_prs_main, [
-        '--install-service', '-k', 'systemd-user', '-u', 'alice', '--api-key', 'T',
-        '--service-group', 'daemons', '--service-user', 'svc', '-r', 'a/b', '-A'
+        '--install-service', '-k', 'systemd-system', '-u', 'alice', '--service-user', 'svc', '-r',
+        'a/b', *args
     ])
     assert result.exit_code == 0, result.output
-    assert 'Installed' in result.output
-    assert mock_store.call_args.args[:2] == ('T', 'alice')
-    assert mock_store.call_args.kwargs == {'group': 'daemons', 'user': 'svc'}
+    assert f'Installed {tmp_path / "x.service"}.' in result.output
     # One machine can run a service per GitHub account, so the name carries the username.
     assert mock_install.call_args.args[1] == 'merge-dependabot-prs-alice'
     forwarded = mock_install.call_args.args[2]
     assert forwarded[1:4] == ['--watch', '-u', 'alice']
-    assert '-A' in forwarded
+    assert ('-A' in forwarded) == ('-A' in args)
     assert forwarded[forwarded.index('-r') + 1] == 'a/b'
     assert mock_install.call_args.kwargs['user'] == 'svc'
+    assert mock_install.call_args.kwargs['harden'] is True
+    assert mock_install.call_args.kwargs['enable'] is True
+    assert mock_encrypt.call_args.args[:2] == ('systemd-system',
+                                               'merge-dependabot-prs-alice.keyring')
+    assert json.loads(mock_encrypt.call_args.args[2]) == expected
+    assert mock_encrypt.call_args.kwargs == {'name': 'keyring'}
 
 
-def test_merge_prs_main_install_service_without_a_token(mocker: MockerFixture, runner: CliRunner,
-                                                        tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
+def test_merge_prs_main_install_service_prompts_for_a_missing_token(mocker: MockerFixture,
+                                                                    runner: CliRunner,
+                                                                    tmp_path: Path) -> None:
     mocker.patch('keyring.get_password', return_value=None)
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
 
-    result = runner.invoke(merge_dependabot_prs_main,
-                           ['--install-service', '-k', 'systemd-user', '-u', 'alice'])
-    assert result.exit_code == 1
-    assert 'Pass --api-key to store one.' in result.output
+    result = runner.invoke(
+        merge_dependabot_prs_main,
+        ['--install-service', '-k', 'systemd-user', '-u', 'alice', '--no-enable'],
+        input='typed\n')
+    assert result.exit_code == 0, result.output
+    assert 'GitHub token for alice' in result.output
+    assert json.loads(mock_encrypt.call_args.args[2]) == {'tmu-github-api': {'alice': 'typed'}}
+    assert mock_install.call_args.kwargs['enable'] is False
 
 
-def test_merge_prs_main_install_service_uses_an_existing_token(mocker: MockerFixture,
-                                                               runner: CliRunner,
-                                                               tmp_path: Path) -> None:
-    mocker.patch('keyring.get_password', return_value='already-there')
-    mock_install = mocker.patch('deltona.commands.git.install_service',
+def test_merge_prs_main_install_service_name(mocker: MockerFixture, runner: CliRunner,
+                                             tmp_path: Path) -> None:
+    mocker.patch('keyring.get_password', return_value='secret')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
                                 return_value=tmp_path / 'x.service')
 
     result = runner.invoke(merge_dependabot_prs_main,
-                           ['--install-service', '-k', 'systemd-user', '--no-enable'])
+                           ['--install-service', '-k', 'systemd-user', '--name', 'custom'])
     assert result.exit_code == 0, result.output
-    assert mock_install.call_args.kwargs['enable'] is False
+    assert mock_install.call_args.args[1] == 'custom'
+    assert mock_encrypt.call_args.args[1] == 'custom.keyring'
 
 
 def test_merge_prs_main_uninstall_service(mocker: MockerFixture, runner: CliRunner,
                                           tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.git.uninstall_service', return_value=tmp_path / 'x.service')
+    mocker.patch('deltona.services.Path.home', return_value=tmp_path)
+    mocker.patch('deltona.commands.service_flags.uninstall_service',
+                 return_value=tmp_path / 'x.service')
+    credential = tmp_path / '.config' / 'credstore.encrypted' / 'merge-pre-commit-prs-alice.keyring'
+    credential.parent.mkdir(parents=True)
+    credential.touch()
 
     result = runner.invoke(merge_pre_commit_ci_prs_main,
-                           ['--uninstall-service', '-k', 'systemd-user'])
+                           ['--uninstall-service', '-k', 'systemd-user', '-u', 'alice'])
     assert result.exit_code == 0, result.output
-    assert 'Removed' in result.output
-
-
-def test_merge_prs_main_uninstall_service_dry_run(mocker: MockerFixture, runner: CliRunner) -> None:
-    mock_uninstall = mocker.patch('deltona.commands.git.uninstall_service')
-
-    result = runner.invoke(merge_dependabot_prs_main,
-                           ['--uninstall-service', '--dry-run', '-k', 'systemd-user'])
-    assert result.exit_code == 0, result.output
-    assert 'Would remove' in result.output
-    # A dry run stops and deletes nothing.
-    mock_uninstall.assert_not_called()
-
-
-def test_merge_prs_main_install_and_uninstall_together(runner: CliRunner) -> None:
-    result = runner.invoke(merge_dependabot_prs_main, ['--install-service', '--uninstall-service'])
-    assert result.exit_code == 2
-    assert 'cannot both be given' in result.output
-
-
-@pytest.mark.parametrize(('flag', 'value'), [('--api-key', 'T'), ('--dry-run', None),
-                                             ('--name', 'x'), ('--no-enable', None),
-                                             ('--service-group', 'g'), ('--service-user', 'u')])
-def test_merge_prs_main_service_option_without_install(runner: CliRunner, flag: str,
-                                                       value: str | None) -> None:
-    result = runner.invoke(merge_dependabot_prs_main, [flag, *([value] if value else [])])
-    # --dry-run quietly meaning "merge for real" is the worst of the ways this could be taken.
-    assert result.exit_code == 2
-    assert f'{flag} is only used with --install-service.' in result.output
-
-
-def test_merge_prs_main_install_service_unknown_group(mocker: MockerFixture, runner: CliRunner,
-                                                      tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path)
-    mocker.patch('deltona.git.shutil.chown', side_effect=LookupError('no such group: nope'))
-
-    result = runner.invoke(
-        merge_dependabot_prs_main,
-        ['--install-service', '-k', 'systemd-user', '--api-key', 'T', '--service-group', 'nope'])
-    assert result.exit_code == 1
-    assert 'no such group: nope' in result.output
-
-
-def test_merge_prs_main_uninstall_service_failure(mocker: MockerFixture, runner: CliRunner) -> None:
-    mocker.patch('deltona.commands.git.uninstall_service',
-                 side_effect=sp.CalledProcessError(1, 'systemctl'))
-
-    result = runner.invoke(merge_dependabot_prs_main,
-                           ['--uninstall-service', '-k', 'systemd-user', '--name', 'x'])
-    assert result.exit_code == 1
-    # Removal failing is not an enable failure.
-    assert 'Failed to remove x.' in result.output
+    assert f'Removed {tmp_path / "x.service"}.' in result.output
+    assert not credential.exists()
 
 
 def test_merge_prs_main_uninstall_service_absent(mocker: MockerFixture, runner: CliRunner) -> None:
-    mocker.patch('deltona.commands.git.uninstall_service', return_value=None)
+    mocker.patch('deltona.commands.service_flags.uninstall_service', return_value=None)
 
     result = runner.invoke(merge_dependabot_prs_main,
                            ['--uninstall-service', '-k', 'systemd-user', '--name', 'x'])
     assert result.exit_code == 1
-    assert 'No systemd-user service named x.' in result.output
+    assert 'The systemd-user service x does not exist.' in result.output
+
+
+def test_merge_prs_main_install_service_archive_without_email(mocker: MockerFixture,
+                                                              runner: CliRunner) -> None:
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service')
+    result = runner.invoke(merge_dependabot_prs_main, ['--install-service', '-u', 'alice', '-A'])
+    assert result.exit_code == 2
+    assert 'A service that archives email requires --email.' in result.output
+    mock_install.assert_not_called()
 
 
 @pytest.mark.parametrize(('error', 'expected'), [
-    (sp.CalledProcessError(1, 'systemctl'), 'Failed to enable'),
+    (sp.CalledProcessError(
+        1, ('systemctl', 'enable', 'x')), '`systemctl enable x` exited with status 1.'),
     (FileNotFoundError(2, 'No such file or directory', 'systemctl'), 'systemctl is not installed.'),
     (PermissionError('denied'), 'denied'),
 ])
 def test_merge_prs_main_install_service_errors(mocker: MockerFixture, runner: CliRunner,
                                                error: Exception, expected: str) -> None:
     mocker.patch('keyring.get_password', return_value='already-there')
-    mocker.patch('deltona.commands.git.install_service', side_effect=error)
+    mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mocker.patch('deltona.commands.service_flags.install_service', side_effect=error)
 
     result = runner.invoke(merge_dependabot_prs_main, ['--install-service', '-k', 'systemd-user'])
     assert result.exit_code == 1

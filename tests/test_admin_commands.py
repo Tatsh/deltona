@@ -3,9 +3,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+import getpass
 import json
 import logging
 import os
+import plistlib
 import subprocess as sp
 
 import pytest
@@ -15,11 +17,10 @@ from deltona.commands.admin import (
     generate_html_dir_tree_main,
     kconfig_to_commands_main,
     kconfig_to_json_main,
-    make_rclone_bisync_service_main,
     patch_bundle_main,
     rclone_bisyncd_main,
+    rclone_download_main,
     rclone_drive_changes_main,
-    remove_rclone_bisync_service_main,
     reset_tpm_enrollments_main,
     slug_rename_main,
     smv_main,
@@ -30,6 +31,8 @@ from deltona.system import MultipleKeySlots
 if TYPE_CHECKING:
     from click.testing import CliRunner
     from pytest_mock import MockerFixture
+
+pytestmark = pytest.mark.usefixtures('empty_keyring')
 
 
 def test_reset_tpm_enrollments_main_success(mocker: MockerFixture, runner: CliRunner,
@@ -654,98 +657,175 @@ def test_smv_main_explicit_j_beats_o_proxyjump(mocker: MockerFixture, runner: Cl
     assert jump_client.connect.call_args.args[:3] == ('explicit.jump', 22, None)
 
 
-def test_make_rclone_bisync_service_main_dry_run(mocker: MockerFixture, runner: CliRunner,
-                                                 tmp_path: Path) -> None:
+def test_rclone_bisyncd_main_generate_service(mocker: MockerFixture, runner: CliRunner,
+                                              tmp_path: Path) -> None:
     mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_watch = mocker.patch('deltona.commands.admin.watch_and_sync')
+    local = tmp_path / 'not-yet'
 
-    result = runner.invoke(make_rclone_bisync_service_main,
-                           [str(tmp_path), '-k', 'systemd-user', '-n'])
+    # LOCAL only has to exist when the daemon runs.
+    result = runner.invoke(rclone_bisyncd_main,
+                           ['--generate-service', '-k', 'systemd-user',
+                            str(local)])
     assert result.exit_code == 0, result.output
-    assert '[Unit]' in result.output
-    assert '/usr/bin/rclone-bisyncd' in result.output
-    mock_install.assert_not_called()
+    assert f'ExecStart=/usr/bin/rclone-bisyncd {local} gdrive:not-yet' in result.output
+    assert 'KillSignal=SIGINT' in result.output
+    assert 'TimeoutStopSec=90' in result.output
+    assert f'Description=Bidirectional rclone sync of {local} with gdrive:not-yet.' in result.output
+    assert 'LoadCredentialEncrypted' not in result.output
+    mock_watch.assert_not_called()
 
 
-def test_make_rclone_bisync_service_main_installs(mocker: MockerFixture, runner: CliRunner,
-                                                  tmp_path: Path) -> None:
+def test_rclone_bisyncd_main_install_service(mocker: MockerFixture, runner: CliRunner,
+                                             tmp_path: Path) -> None:
     mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
-    mock_install.return_value = tmp_path / 'x.service'
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
 
-    result = runner.invoke(
-        make_rclone_bisync_service_main,
-        [str(tmp_path), 'gdrive:Docs', '-k', 'systemd-user', '-a', '--transfers=8'])
+    result = runner.invoke(rclone_bisyncd_main, [
+        str(tmp_path), 'gdrive:Docs', '-k', 'systemd-user', '-a', '--transfers=8',
+        '--install-service'
+    ])
     assert result.exit_code == 0, result.output
+    assert mock_install.call_args.args[1] == default_service_name(tmp_path)
     command = mock_install.call_args.args[2]
     assert command[:3] == ['/usr/bin/rclone-bisyncd', str(tmp_path.resolve()), 'gdrive:Docs']
     assert '--dedupe-mode' in command
     assert command[-2:] == ['--rclone-arg', '--transfers=8']
     assert mock_install.call_args.kwargs['enable'] is True
+    assert mock_install.call_args.kwargs['extra_service_lines'] == ('KillSignal=SIGINT',
+                                                                    'TimeoutStopSec=90')
+    # An unencrypted configuration does not need a password.
+    assert 'credentials' not in mock_install.call_args.kwargs
+    mock_encrypt.assert_not_called()
 
 
-def test_make_rclone_bisync_service_main_remote_name(mocker: MockerFixture, runner: CliRunner,
-                                                     tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
-    mock_install.return_value = tmp_path / 'x.service'
+@pytest.mark.parametrize(('args', 'expected'),
+                         [(['-r', 'work'], 'work:{name}'),
+                          (['other:Explicit', '-r', 'work'], 'other:Explicit')])
+def test_rclone_bisyncd_main_install_service_remote(mocker: MockerFixture, runner: CliRunner,
+                                                    tmp_path: Path, args: list[str],
+                                                    expected: str) -> None:
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
 
-    result = runner.invoke(make_rclone_bisync_service_main,
-                           [str(tmp_path), '-k', 'systemd-user', '-r', 'work'])
+    result = runner.invoke(rclone_bisyncd_main,
+                           [str(tmp_path), *args, '-k', 'systemd-user', '--install-service'])
     assert result.exit_code == 0, result.output
-    assert mock_install.call_args.args[2][2] == f'work:{tmp_path.resolve().name}'
+    assert mock_install.call_args.args[2][2] == expected.format(name=tmp_path.resolve().name)
 
 
-def test_make_rclone_bisync_service_main_remote_wins_over_name(mocker: MockerFixture,
-                                                               runner: CliRunner,
-                                                               tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
-    mock_install.return_value = tmp_path / 'x.service'
-
-    result = runner.invoke(make_rclone_bisync_service_main,
-                           [str(tmp_path), 'other:Explicit', '-k', 'systemd-user', '-r', 'work'])
-    assert result.exit_code == 0, result.output
-    assert mock_install.call_args.args[2][2] == 'other:Explicit'
-
-
-def test_make_rclone_bisync_service_main_no_enable(mocker: MockerFixture, runner: CliRunner,
-                                                   tmp_path: Path) -> None:
+def test_rclone_bisyncd_main_install_service_no_enable(mocker: MockerFixture, runner: CliRunner,
+                                                       tmp_path: Path) -> None:
     mocker.patch('deltona.commands.admin.shutil.which', return_value=None)
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
-    mock_install.return_value = tmp_path / 'x.service'
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
 
-    result = runner.invoke(make_rclone_bisync_service_main, [str(tmp_path), '--no-enable'])
+    result = runner.invoke(rclone_bisyncd_main, [str(tmp_path), '--no-enable', '--install-service'])
     assert result.exit_code == 0, result.output
+    assert mock_install.call_args.args[2][0] == 'rclone-bisyncd'
     assert mock_install.call_args.kwargs['enable'] is False
 
 
-def test_make_rclone_bisync_service_main_enable_fails(mocker: MockerFixture, runner: CliRunner,
-                                                      tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value=None)
-    mocker.patch('deltona.commands.admin.install_service',
-                 side_effect=sp.CalledProcessError(1, 'systemctl'))
+def test_rclone_bisyncd_main_install_service_fails(mocker: MockerFixture, runner: CliRunner,
+                                                   tmp_path: Path) -> None:
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mocker.patch('deltona.commands.service_flags.install_service',
+                 side_effect=sp.CalledProcessError(1, ('systemctl', 'enable', 'x')))
 
-    result = runner.invoke(make_rclone_bisync_service_main, [str(tmp_path)])
+    result = runner.invoke(rclone_bisyncd_main, [str(tmp_path), '--install-service'])
     assert result.exit_code == 1
+    assert '`systemctl enable x` exited with status 1.' in result.output
 
 
-def test_make_rclone_bisync_service_main_rclone_config(mocker: MockerFixture,
-                                                       monkeypatch: pytest.MonkeyPatch,
-                                                       runner: CliRunner, tmp_path: Path) -> None:
+def test_rclone_bisyncd_main_install_service_rclone_config(mocker: MockerFixture,
+                                                           monkeypatch: pytest.MonkeyPatch,
+                                                           runner: CliRunner,
+                                                           tmp_path: Path) -> None:
     monkeypatch.setenv('RCLONE_CONFIG', 'a-placeholder')
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
-    mock_install = mocker.patch('deltona.commands.admin.install_service')
-    mock_install.return_value = tmp_path / 'x.service'
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
     config = tmp_path / 'rclone.conf'
 
-    result = runner.invoke(make_rclone_bisync_service_main,
-                           [str(tmp_path), '-k', 'systemd-user', '--rclone-config',
-                            str(config)])
+    result = runner.invoke(
+        rclone_bisyncd_main,
+        [str(tmp_path), '-k', 'systemd-user', '--rclone-config',
+         str(config), '--install-service'])
     assert result.exit_code == 0, result.output
     # The daemon the service starts is pointed at the same file.
     assert mock_install.call_args.args[2][-2:] == ['--rclone-config', str(config.resolve())]
-    assert os.environ['RCLONE_CONFIG'] == str(config.resolve())
+    # Installing does not run the daemon.
+    assert os.environ['RCLONE_CONFIG'] == 'a-placeholder'
+
+
+def test_rclone_bisyncd_main_install_service_encrypted_config(mocker: MockerFixture,
+                                                              runner: CliRunner,
+                                                              tmp_path: Path) -> None:
+    mocker.patch('deltona.services._SYSTEM_CREDSTORE_PATH', tmp_path / 'credstore')
+    mocker.patch('keyring.get_password', return_value='pw')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
+    config = tmp_path / 'rclone.conf'
+    config.write_text('RCLONE_ENCRYPT_V0:\nabc\n', encoding='utf-8')
+    name = default_service_name(tmp_path)
+
+    result = runner.invoke(rclone_bisyncd_main, [
+        str(tmp_path), '-k', 'systemd-system', '--service-user', 'svc', '--rclone-config',
+        str(config), '--install-service'
+    ])
+    assert result.exit_code == 0, result.output
+    assert mock_encrypt.call_args.args[:2] == ('systemd-system', f'{name}.keyring')
+    assert json.loads(mock_encrypt.call_args.args[2]) == {'rclone': {'config': 'pw'}}
+    assert mock_encrypt.call_args.kwargs == {'name': 'keyring'}
+    assert mock_install.call_args.kwargs['credentials'] == {
+        'keyring': tmp_path / 'credstore' / f'{name}.keyring'
+    }
+    assert mock_install.call_args.kwargs['user'] == 'svc'
+
+
+def test_rclone_bisyncd_main_service_user_config(mocker: MockerFixture, runner: CliRunner,
+                                                 tmp_path: Path) -> None:
+    mock_encrypted = mocker.patch('deltona.commands.admin.config_is_encrypted', return_value=False)
+    user = getpass.getuser()
+    expected = Path(f'~{user}').expanduser() / '.config' / 'rclone' / 'rclone.conf'
+
+    result = runner.invoke(
+        rclone_bisyncd_main,
+        [str(tmp_path), '-k', 'systemd-system', '--service-user', user, '--generate-service'])
+    assert result.exit_code == 0, result.output
+    # The account writing the service is not the one whose configuration the service reads.
+    assert f'--rclone-config {expected}' in result.output
+    mock_encrypted.assert_called_once_with(expected)
+
+
+def test_rclone_bisyncd_main_missing_local(mocker: MockerFixture, runner: CliRunner,
+                                           tmp_path: Path) -> None:
+    mock_instance = mocker.patch('deltona.commands.admin.single_instance')
+
+    result = runner.invoke(rclone_bisyncd_main, [str(tmp_path / 'gone')])
+    assert result.exit_code == 2
+    assert f'Directory {tmp_path / "gone"} does not exist.' in result.output
+    mock_instance.assert_not_called()
+
+
+def test_rclone_bisyncd_main_uses_the_keyring_password(mocker: MockerFixture,
+                                                       monkeypatch: pytest.MonkeyPatch,
+                                                       runner: CliRunner, tmp_path: Path) -> None:
+    monkeypatch.delenv('RCLONE_CONFIG_PASS', raising=False)
+    monkeypatch.delenv('RCLONE_PASSWORD_COMMAND', raising=False)
+    mocker.patch('keyring.get_password', return_value='pw')
+    mocker.patch('deltona.commands.admin.single_instance')
+    mocker.patch('deltona.commands.admin.watch_and_sync')
+
+    result = runner.invoke(rclone_bisyncd_main, [str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert os.environ['RCLONE_CONFIG_PASS'] == 'pw'
 
 
 def test_rclone_bisyncd_main_rclone_config(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
@@ -949,80 +1029,175 @@ def test_rclone_bisyncd_main_bad_credentials(mocker: MockerFixture, runner: CliR
     assert 'rclone cannot authorise `gdrive`: no token.' in result.output
 
 
-def test_remove_rclone_bisync_service_main(mocker: MockerFixture, runner: CliRunner,
-                                           tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.default_service_kind', return_value='systemd-user')
-    mock_uninstall = mocker.patch('deltona.commands.admin.uninstall_service')
-    mock_uninstall.return_value = tmp_path / 'x.service'
+def test_rclone_bisyncd_main_uninstall_service(mocker: MockerFixture, runner: CliRunner,
+                                               tmp_path: Path) -> None:
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_uninstall = mocker.patch('deltona.commands.service_flags.uninstall_service',
+                                  return_value=tmp_path / 'x.service')
 
-    result = runner.invoke(remove_rclone_bisync_service_main, [str(tmp_path)])
-    assert result.exit_code == 0, result.output
-    assert mock_uninstall.call_args.args == ('systemd-user', default_service_name(tmp_path))
-    assert 'Removed' in result.output
-
-
-def test_remove_rclone_bisync_service_main_kind(mocker: MockerFixture, runner: CliRunner,
-                                                tmp_path: Path) -> None:
-    mock_uninstall = mocker.patch('deltona.commands.admin.uninstall_service')
-    mock_uninstall.return_value = tmp_path / 'x.service'
-
-    result = runner.invoke(remove_rclone_bisync_service_main,
-                           [str(tmp_path), '-k', 'systemd-system'])
-    assert result.exit_code == 0, result.output
-    assert mock_uninstall.call_args.args[0] == 'systemd-system'
-
-
-def test_remove_rclone_bisync_service_main_missing_local(mocker: MockerFixture, runner: CliRunner,
-                                                         tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.default_service_kind', return_value='systemd-user')
-    mock_uninstall = mocker.patch('deltona.commands.admin.uninstall_service')
-    mock_uninstall.return_value = tmp_path / 'x.service'
-
-    result = runner.invoke(remove_rclone_bisync_service_main,
-                           [str(tmp_path / 'gone'), '--name', 'custom'])
+    # LOCAL does not have to exist to remove its service.
+    result = runner.invoke(
+        rclone_bisyncd_main,
+        [str(tmp_path / 'gone'), '-k', 'systemd-user', '--name', 'custom', '--uninstall-service'])
     assert result.exit_code == 0, result.output
     assert mock_uninstall.call_args.args == ('systemd-user', 'custom')
+    assert f'Removed {tmp_path / "x.service"}.' in result.output
 
 
-def test_remove_rclone_bisync_service_main_not_installed(mocker: MockerFixture, runner: CliRunner,
-                                                         tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.default_service_kind', return_value='systemd-user')
-    mocker.patch('deltona.commands.admin.uninstall_service', return_value=None)
+def test_rclone_download_main(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
+                              runner: CliRunner, tmp_path: Path) -> None:
+    monkeypatch.setenv('RCLONE_CONFIG', 'a-placeholder')
+    monkeypatch.delenv('RCLONE_CONFIG_PASS', raising=False)
+    monkeypatch.delenv('RCLONE_PASSWORD_COMMAND', raising=False)
+    mocker.patch('keyring.get_password', return_value='pw')
+    mock_download = mocker.patch('deltona.commands.admin.download')
+    config = tmp_path / 'rclone.conf'
 
-    result = runner.invoke(remove_rclone_bisync_service_main, [str(tmp_path)])
+    result = runner.invoke(
+        rclone_download_main,
+        ['gdrive:X',
+         str(tmp_path / 'd'), '-a', '--fast-list', '--rclone-config',
+         str(config)])
+    assert result.exit_code == 0, result.output
+    mock_download.assert_called_once_with('gdrive:X', tmp_path / 'd', ('--fast-list',))
+    assert os.environ['RCLONE_CONFIG'] == str(config.resolve())
+    assert os.environ['RCLONE_CONFIG_PASS'] == 'pw'
+
+
+@pytest.mark.parametrize(('error', 'expected'), [
+    (sp.CalledProcessError(3, 'rclone'), 'rclone exited with status 3.'),
+    (FileNotFoundError(2, 'No such file or directory', 'rclone'), 'rclone is not installed.'),
+])
+def test_rclone_download_main_errors(mocker: MockerFixture, runner: CliRunner, tmp_path: Path,
+                                     error: Exception, expected: str) -> None:
+    mocker.patch('deltona.commands.admin.download', side_effect=error)
+
+    result = runner.invoke(rclone_download_main, ['gdrive:X', str(tmp_path)])
     assert result.exit_code == 1
-    assert 'No systemd-user service named' in result.output
+    assert expected in result.output
 
 
-def test_remove_rclone_bisync_service_main_systemctl_missing(mocker: MockerFixture,
+def test_rclone_download_main_generate_service(mocker: MockerFixture, runner: CliRunner,
+                                               tmp_path: Path) -> None:
+    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-download')
+    mock_download = mocker.patch('deltona.commands.admin.download')
+    config = tmp_path / 'conf' / 'rclone.conf'
+    local = tmp_path / 'd'
+
+    result = runner.invoke(rclone_download_main, [
+        '--generate-service', '-k', 'systemd-system', '--service-user', 'svc', 'gdrive:X',
+        str(local), '--rclone-config',
+        str(config), '-a', '--fast-list', '--interval', '60'
+    ])
+    assert result.exit_code == 0, result.output
+    assert (f'ExecStart=/usr/bin/rclone-download gdrive:X {local} --rclone-config {config} '
+            '--rclone-arg --fast-list') in result.output
+    assert 'Type=oneshot' in result.output
+    assert 'User=svc' in result.output
+    assert 'ProtectSystem=strict' in result.output
+    assert f'ReadWritePaths="{local}"' in result.output
+    assert f'ReadWritePaths="{config.parent}"' in result.output
+    assert 'CacheDirectory=rclone-download-d' in result.output
+    assert 'Environment="RCLONE_CACHE_DIR=%C/rclone-download-d"' in result.output
+    assert 'RCLONE_PASSWORD_COMMAND' not in result.output
+    assert 'LoadCredentialEncrypted' not in result.output
+    assert '# /etc/systemd/system/rclone-download-d.timer' in result.output
+    assert 'OnUnitActiveSec=60s' in result.output
+    mock_download.assert_not_called()
+
+
+def test_rclone_download_main_install_service_encrypted_config(mocker: MockerFixture,
+                                                               runner: CliRunner,
+                                                               tmp_path: Path) -> None:
+    mocker.patch('deltona.services.Path.home', return_value=tmp_path)
+    mocker.patch('keyring.get_password', return_value='pw')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
+    config = tmp_path / 'rclone.conf'
+    config.write_text('RCLONE_ENCRYPT_V0:\nabc\n', encoding='utf-8')
+
+    result = runner.invoke(rclone_download_main, [
+        'gdrive:X',
+        str(tmp_path / 'd'), '--rclone-config',
+        str(config), '-k', 'systemd-user', '--name', 'dl', '--install-service'
+    ])
+    assert result.exit_code == 0, result.output
+    # A plain credential does not require keyrings-systemd-creds in the service.
+    mock_encrypt.assert_called_once_with('systemd-user',
+                                         'dl.rclone-pass',
+                                         b'pw',
+                                         name='rclone-pass')
+    kwargs = mock_install.call_args.kwargs
+    assert kwargs['environment'] == {
+        'RCLONE_CACHE_DIR': '%C/dl',
+        'RCLONE_PASSWORD_COMMAND': 'cat %d/rclone-pass'
+    }
+    assert kwargs['credentials'] == {
+        'rclone-pass': tmp_path / '.config' / 'credstore.encrypted' / 'dl.rclone-pass'
+    }
+    assert kwargs['interval'] == 3600
+    assert kwargs['harden'] is True
+
+
+def test_rclone_download_main_install_service_default_config(mocker: MockerFixture,
                                                              runner: CliRunner,
                                                              tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.uninstall_service',
-                 side_effect=FileNotFoundError(2, 'No such file or directory', 'systemctl'))
-
-    result = runner.invoke(remove_rclone_bisync_service_main, [str(tmp_path)])
-    assert result.exit_code == 1
-    assert 'systemctl is not installed.' in result.output
-
-
-def test_remove_rclone_bisync_service_main_fails(mocker: MockerFixture, runner: CliRunner,
-                                                 tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.uninstall_service',
-                 side_effect=sp.CalledProcessError(1, 'systemctl'))
-
-    result = runner.invoke(remove_rclone_bisync_service_main, [str(tmp_path)])
-    assert result.exit_code == 1
-
-
-def test_make_rclone_bisync_service_main_systemctl_missing(mocker: MockerFixture, runner: CliRunner,
-                                                           tmp_path: Path) -> None:
     mocker.patch('deltona.commands.admin.shutil.which', return_value=None)
-    mocker.patch('deltona.commands.admin.install_service',
-                 side_effect=FileNotFoundError(2, 'No such file or directory', 'systemctl'))
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
+    mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
+    mock_install = mocker.patch('deltona.commands.service_flags.install_service',
+                                return_value=tmp_path / 'x.service')
+    local = tmp_path / 'd'
 
-    result = runner.invoke(make_rclone_bisync_service_main, [str(tmp_path)])
-    assert result.exit_code == 1
-    assert 'systemctl is not installed.' in result.output
+    result = runner.invoke(rclone_download_main,
+                           ['--install-service', '-k', 'systemd-user', 'gdrive:X',
+                            str(local)])
+    assert result.exit_code == 0, result.output
+    assert mock_install.call_args.args[1:] == ('rclone-download-d', [
+        'rclone-download', 'gdrive:X', str(local)
+    ])
+    assert mock_install.call_args.kwargs['read_write_paths'] == (local,)
+    assert mock_install.call_args.kwargs['environment'] == {
+        'RCLONE_CACHE_DIR': '%C/rclone-download-d'
+    }
+    mock_encrypt.assert_not_called()
+
+
+@pytest.mark.parametrize(('args', 'message'), [
+    (['-k', 'systemd-system'], 'A systemd-system service requires --service-user.'),
+    (['-k', 'systemd-system', '--service-user', 'no-such-account-deltona'
+      ], 'Account no-such-account-deltona does not exist.'),
+    (['--interval', '0'], "Invalid value for '--interval'"),
+])
+def test_rclone_download_main_generate_service_invalid(mocker: MockerFixture, runner: CliRunner,
+                                                       tmp_path: Path, args: list[str],
+                                                       message: str) -> None:
+    mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none')
+    result = runner.invoke(rclone_download_main,
+                           ['--generate-service', 'gdrive:X',
+                            str(tmp_path / 'd'), *args])
+    assert result.exit_code == 2
+    assert message in result.output
+
+
+def test_rclone_download_main_generate_service_launchd(mocker: MockerFixture, runner: CliRunner,
+                                                       tmp_path: Path) -> None:
+    mocker.patch('keyring.get_password', return_value='pw')
+    config = tmp_path / 'rclone.conf'
+    config.write_text('RCLONE_ENCRYPT_V0:\nabc\n', encoding='utf-8')
+
+    result = runner.invoke(rclone_download_main, [
+        'gdrive:X',
+        str(tmp_path / 'd'), '--rclone-config',
+        str(config), '-k', 'launchd', '--generate-service'
+    ])
+    assert result.exit_code == 0, result.output
+    parsed: dict[str, Any] = plistlib.loads(result.output.encode())
+    # launchd jobs read the password from the keychain themselves.
+    assert set(parsed['EnvironmentVariables']) == {'PATH'}
+    assert parsed['StartInterval'] == 3600
+    assert 'KeepAlive' not in parsed
 
 
 def test_rclone_drive_changes_main_table(mocker: MockerFixture, runner: CliRunner) -> None:

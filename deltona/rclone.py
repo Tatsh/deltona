@@ -25,6 +25,8 @@ from watchdog.events import (
     FileSystemEventHandler,
 )
 from watchdog.observers import Observer
+import keyring
+import keyring.errors
 import niquests
 import pathspec
 import platformdirs
@@ -35,8 +37,6 @@ from .services import (
     default_service_kind,
     disable_service,
     enable_service,
-    generate_service as _generate_service,
-    install_service as _install_service,
     launchd_label,
     service_path,
     uninstall_service,
@@ -52,17 +52,19 @@ if TYPE_CHECKING:
 
     IgnoreSpec: TypeAlias = pathspec.PathSpec[GitIgnoreBasicPattern]
 
-__all__ = ('DEFAULT_BISYNC_ARGS', 'DEFAULT_CHANGES_LIMIT', 'DEFAULT_CHANGES_SINCE_SECONDS',
-           'DEFAULT_DEDUPE_MODE', 'DEFAULT_DEDUPE_SECONDS', 'DEFAULT_IDLE_SECONDS',
-           'DEFAULT_MAX_SYNCS_PER_MINUTE', 'DEFAULT_POLL_SECONDS', 'DEFAULT_REMOTE_NAME',
-           'DEFAULT_REMOTE_POLL_SECONDS', 'DEFAULT_TOKEN_MARGIN_SECONDS', 'GRIVEIGNORE_NAME',
-           'LAUNCHD_LABEL_PREFIX', 'RCLONE_CONFIG_ENV', 'AlreadyRunning', 'DedupeMode',
-           'DriveChanges', 'InvalidCredentials', 'ServiceKind', 'access_token', 'bisync',
-           'check_credentials', 'dedupe', 'default_remote', 'default_service_kind',
-           'default_service_name', 'disable_service', 'enable_service', 'generate_service',
-           'griveignore_filters', 'griveignore_spec', 'install_service', 'is_drive_remote',
-           'launchd_label', 'rclone_config_path', 'recent_changes', 'service_path',
-           'single_instance', 'sync_once', 'uninstall_service', 'watch_and_sync')
+__all__ = ('BISYNC_SERVICE_LINES', 'DEFAULT_BISYNC_ARGS', 'DEFAULT_CHANGES_LIMIT',
+           'DEFAULT_CHANGES_SINCE_SECONDS', 'DEFAULT_DEDUPE_MODE', 'DEFAULT_DEDUPE_SECONDS',
+           'DEFAULT_DOWNLOAD_ARGS', 'DEFAULT_IDLE_SECONDS', 'DEFAULT_MAX_SYNCS_PER_MINUTE',
+           'DEFAULT_POLL_SECONDS', 'DEFAULT_REMOTE_NAME', 'DEFAULT_REMOTE_POLL_SECONDS',
+           'DEFAULT_TOKEN_MARGIN_SECONDS', 'GRIVEIGNORE_NAME', 'LAUNCHD_LABEL_PREFIX',
+           'RCLONE_CONFIG_ENV', 'RCLONE_KEYRING_SERVICE', 'RCLONE_KEYRING_USERNAME',
+           'AlreadyRunning', 'DedupeMode', 'DriveChanges', 'InvalidCredentials', 'ServiceKind',
+           'access_token', 'bisync', 'check_credentials', 'config_is_encrypted', 'dedupe',
+           'default_remote', 'default_service_kind', 'default_service_name', 'disable_service',
+           'download', 'enable_service', 'griveignore_filters', 'griveignore_spec',
+           'is_drive_remote', 'launchd_label', 'rclone_config_path', 'recent_changes',
+           'service_path', 'single_instance', 'sync_once', 'uninstall_service',
+           'use_keyring_config_password', 'watch_and_sync')
 
 DedupeMode: TypeAlias = Literal['first', 'largest', 'newest', 'oldest', 'rename', 'skip',
                                 'smallest']
@@ -179,6 +181,38 @@ rclone reads it too, so setting it points this and every rclone it starts at the
 
 :meta hide-value:
 """
+RCLONE_KEYRING_SERVICE = 'rclone'
+"""
+Keyring service of the rclone configuration password.
+
+On macOS, the value is the service of the login keychain item.
+
+:meta hide-value:
+"""
+RCLONE_KEYRING_USERNAME = 'config'
+"""
+Keyring username of the rclone configuration password.
+
+On macOS, the value is the account of the login keychain item.
+
+:meta hide-value:
+"""
+BISYNC_SERVICE_LINES = ('KillSignal=SIGINT', 'TimeoutStopSec=90')
+"""
+systemd ``[Service]`` lines the bisync daemon needs.
+
+bisync releases its lock file cleanly when interrupted, and takes up to a minute to do so. The
+default kill mode signals rclone as well as the daemon.
+
+:meta hide-value:
+"""
+DEFAULT_DOWNLOAD_ARGS = ('--drive-skip-gdocs',)
+"""
+Arguments :py:func:`download` passes to ``rclone copy``.
+
+:meta hide-value:
+"""
+_ENCRYPTED_CONFIG_MARKER = 'RCLONE_ENCRYPT_V0:'
 _GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'  # ruff: ignore[hardcoded-password-string]
 # Go writes RFC 3339 with nanoseconds, which datetime only reads to microseconds, and only reads
 # the trailing Z at all from 3.11.
@@ -195,10 +229,6 @@ _DRIVE_LIST_FIELDS = ('files(createdTime,explicitlyTrashed,id,'
                       'parents,size,trashed,webViewLink),nextPageToken')
 _DRIVE_MAX_DEPTH = 64
 _DRIVE_PAGE_SIZE = 1000
-# bisync releases its lock file cleanly when interrupted, and takes up to a minute to do so. The
-# default kill mode reaches rclone as well as the daemon.
-_BISYNC_SERVICE_LINES = ('KillSignal=SIGINT', 'TimeoutStopSec=90')
-_BISYNC_DESCRIPTION = 'Bidirectional rclone sync.'
 log = logging.getLogger(__name__)
 
 
@@ -313,84 +343,60 @@ def default_service_name(local: Path) -> str:
     return f'rclone-bisync-{slugify(local.resolve().name)}'
 
 
-def generate_service(kind: ServiceKind,
-                     name: str,
-                     command: Sequence[str],
-                     *,
-                     description: str = _BISYNC_DESCRIPTION,
-                     user: str | None = None) -> str:
+def config_is_encrypted(path: Path) -> bool:
     """
-    Generate a service definition for the bisync daemon.
-
-    Adds the directives bisync needs to be stopped cleanly, then defers to
-    :py:func:`deltona.services.generate_service`.
+    Check whether an rclone configuration file is encrypted with a password.
 
     Parameters
     ----------
-    kind : ServiceKind
-        Kind of service manager.
-    name : str
-        Service name.
-    command : Sequence[str]
-        Command the service runs.
-    description : str
-        Human-readable description.
-    user : str | None
-        Account the service runs as. Only used by ``systemd-system``.
+    path : Path
+        Configuration file.
 
     Returns
     -------
-    str
-        The service definition.
+    bool
+        Whether the file is encrypted. A file that cannot be read is treated as not encrypted.
     """
-    return _generate_service(kind,
-                             name,
-                             command,
-                             description=description,
-                             extra_service_lines=_BISYNC_SERVICE_LINES,
-                             user=user)
+    try:
+        return _ENCRYPTED_CONFIG_MARKER in path.read_text(encoding='utf-8')
+    except OSError:
+        return False
 
 
-def install_service(kind: ServiceKind,
-                    name: str,
-                    command: Sequence[str],
-                    *,
-                    description: str = _BISYNC_DESCRIPTION,
-                    enable: bool = True,
-                    user: str | None = None) -> Path:
+def use_keyring_config_password() -> None:
     """
-    Write a service definition for the bisync daemon and optionally enable it.
+    Give rclone the configuration password stored in the keyring.
 
-    Adds the directives bisync needs to be stopped cleanly, then defers to
-    :py:func:`deltona.services.install_service`.
+    The password is read from :py:data:`RCLONE_KEYRING_SERVICE` and
+    :py:data:`RCLONE_KEYRING_USERNAME`, and passed to every rclone started afterwards through
+    ``RCLONE_CONFIG_PASS``. The environment is not modified when it already gives rclone a
+    password or when the keyring does not have a password.
+    """
+    if os.environ.keys() & {'RCLONE_CONFIG_PASS', 'RCLONE_PASSWORD_COMMAND'}:
+        return
+    with suppress(keyring.errors.KeyringError):
+        if password := keyring.get_password(RCLONE_KEYRING_SERVICE, RCLONE_KEYRING_USERNAME):
+            os.environ['RCLONE_CONFIG_PASS'] = password
+
+
+def download(remote: str, local: Path, rclone_args: Sequence[str] = ()) -> None:
+    """
+    Run ``rclone copy`` from a remote into a local directory.
+
+    Files deleted from the remote are never deleted locally.
 
     Parameters
     ----------
-    kind : ServiceKind
-        Kind of service manager.
-    name : str
-        Service name.
-    command : Sequence[str]
-        Command the service runs.
-    description : str
-        Human-readable description.
-    enable : bool
-        Enable and start the service once it is written, restarting it if it is already running.
-    user : str | None
-        Account the service runs as. Only used by ``systemd-system``.
-
-    Returns
-    -------
-    Path
-        Path the service definition was written to.
+    remote : str
+        rclone remote, such as ``gdrive:``.
+    local : Path
+        Local directory. Created if it does not exist.
+    rclone_args : Sequence[str]
+        Extra arguments appended after :py:data:`DEFAULT_DOWNLOAD_ARGS`.
     """
-    return _install_service(kind,
-                            name,
-                            command,
-                            description=description,
-                            enable=enable,
-                            extra_service_lines=_BISYNC_SERVICE_LINES,
-                            user=user)
+    local.mkdir(parents=True, exist_ok=True)
+    elapsed = _run(('rclone', 'copy', remote, str(local), *DEFAULT_DOWNLOAD_ARGS, *rclone_args))
+    log.info('Downloaded `%s` to `%s` in %.1f seconds.', remote, local, elapsed)
 
 
 def _state_key(local: Path) -> str:

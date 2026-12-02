@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 import json
 import logging
@@ -17,9 +16,6 @@ from deltona.git import (
     github_token,
     merge_dependabot_pull_requests,
     merge_pre_commit_ci_pull_requests,
-    store_token,
-    stored_token,
-    token_path,
     watch_and_merge,
 )
 from deltona.gmail import GmailConfigurationError
@@ -450,76 +446,10 @@ async def test_merge_pre_commit_ci_pull_requests_should_raise(fake_github: FakeG
     assert fake_github.posted_comments == [('tatsh/some-repo', 3, 'pre-commit.ci autofix')]
 
 
-def test_token_path_system_is_not_under_a_home(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    # A systemd-system service reads the file as another account, so it cannot live under one home.
-    assert token_path('a', 'systemd-system') == tmp_path / 'site' / 'github-a.token'
-    assert token_path('a') == tmp_path / 'user' / 'github-a.token'
-    assert token_path('Some User') == tmp_path / 'user' / 'github-some-user.token'
-
-
-def test_store_token_permissions(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'config')
-
-    path = store_token('  secret  ', 'a')
-    assert path.read_text(encoding='utf-8') == 'secret\n'
-    # The account and its group, and nobody else.
-    assert path.stat().st_mode & 0o777 == 0o640
-    assert path.parent.stat().st_mode & 0o777 == 0o750
-
-
-def test_store_token_sets_ownership(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'config')
-    mock_chown = mocker.patch('deltona.git.shutil.chown')
-
-    path = store_token('secret', 'a', group='daemons', user='svc')
-    assert mock_chown.call_args_list[0].args[0] == path
-    assert mock_chown.call_args_list[0].kwargs == {'group': 'daemons', 'user': 'svc'}
-    # The directory too, or the file cannot be reached.
-    assert mock_chown.call_args_list[-1].args[0] == path.parent
-
-
-def test_stored_token_absent(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    assert stored_token('a') is None
-
-
-def test_stored_token_falls_back_to_the_system_location(mocker: MockerFixture,
-                                                        tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    store_token('from-site', 'a', 'systemd-system')
-    # A daemon is not told which kind installed it, so both locations are tried.
-    assert stored_token('a') == 'from-site'
-
-
-def test_stored_token_warns_when_a_file_cannot_be_read(mocker: MockerFixture, tmp_path: Path,
-                                                       caplog: pytest.LogCaptureFixture) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    store_token('unreadable', 'a')
-    mocker.patch.object(Path, 'read_text', side_effect=PermissionError('denied'))
-    with caplog.at_level(logging.WARNING, logger='deltona.git'):
-        assert stored_token('a') is None
-    assert 'Could not read the token' in caplog.text
-
-
-def test_stored_token_ignores_an_empty_file(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    path = token_path('a')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('   \n', encoding='utf-8')
-    assert stored_token('a') is None
-
-
-def test_github_token_prefers_the_keyring(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    mocker.patch('deltona.git.keyring.get_password', return_value='from-keyring')
-    store_token('from-file', 'a')
+def test_github_token_from_the_keyring(mocker: MockerFixture) -> None:
+    mock_get = mocker.patch('deltona.git.keyring.get_password', return_value='from-keyring')
     assert github_token('a') == 'from-keyring'
+    mock_get.assert_called_once_with('tmu-github-api', 'a')
 
 
 @pytest.mark.parametrize('outcome', [
@@ -530,20 +460,9 @@ def test_github_token_prefers_the_keyring(mocker: MockerFixture, tmp_path: Path)
         'side_effect': keyring.errors.KeyringError
     },
 ])
-def test_github_token_falls_back_to_the_file(mocker: MockerFixture, tmp_path: Path,
-                                             outcome: dict[str, Any]) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
+def test_github_token_absent(mocker: MockerFixture, outcome: dict[str, Any]) -> None:
     mocker.patch('deltona.git.keyring.get_password', **outcome)
-    store_token('from-file', 'a')
     # A machine with no keyring backend at all raises rather than returning nothing.
-    assert github_token('a') == 'from-file'
-
-
-def test_github_token_absent(mocker: MockerFixture, tmp_path: Path) -> None:
-    mocker.patch('deltona.git.platformdirs.site_config_path', return_value=tmp_path / 'site')
-    mocker.patch('deltona.git.platformdirs.user_config_path', return_value=tmp_path / 'user')
-    mocker.patch('deltona.git.keyring.get_password', return_value=None)
     assert github_token('a') is None
 
 

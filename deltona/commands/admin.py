@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TextIO
 import json
@@ -21,6 +22,13 @@ from rich.table import Table
 from rich.text import Text
 import click
 
+from deltona.commands.service_flags import (
+    ServicePlan,
+    ServiceSettings,
+    keyring_credential,
+    keyring_secret,
+    service_flags,
+)
 from deltona.constants import CONTEXT_SETTINGS, SYSLOG_SOCKETS
 from deltona.gentoo import (
     DEFAULT_ACTIVE_KERNEL_NAME,
@@ -29,6 +37,7 @@ from deltona.gentoo import (
     clean_old_kernels_and_modules,
 )
 from deltona.rclone import (
+    BISYNC_SERVICE_LINES,
     DEFAULT_CHANGES_LIMIT,
     DEFAULT_DEDUPE_MODE,
     DEFAULT_DEDUPE_SECONDS,
@@ -38,21 +47,25 @@ from deltona.rclone import (
     DEFAULT_REMOTE_NAME,
     DEFAULT_REMOTE_POLL_SECONDS,
     RCLONE_CONFIG_ENV,
+    RCLONE_KEYRING_SERVICE,
+    RCLONE_KEYRING_USERNAME,
     AlreadyRunning,
     InvalidCredentials,
     bisync,
+    config_is_encrypted,
     dedupe,
     default_remote,
-    default_service_kind,
     default_service_name,
-    generate_service,
-    install_service,
+    download,
+    rclone_config_path,
     recent_changes,
     single_instance,
     sync_once,
-    uninstall_service,
+    use_keyring_config_password,
     watch_and_sync,
 )
+from deltona.services import KEYRING_CREDENTIAL_NAME
+from deltona.string import slugify
 from deltona.system import (
     MultipleKeySlots,
     get_kconfig_dict,
@@ -69,7 +82,7 @@ if TYPE_CHECKING:
 
     from paramiko import SSHClient
 
-    from deltona.rclone import DedupeMode, ServiceKind
+    from deltona.rclone import DedupeMode
 
 
 @click.command(context_settings=CONTEXT_SETTINGS)
@@ -464,152 +477,94 @@ def generate_html_dir_tree_main(path: Path,
                output_file)
 
 
-@click.command(context_settings=CONTEXT_SETTINGS)
-@click.argument('local',
-                type=click.Path(exists=True, dir_okay=True, file_okay=False, path_type=Path))
-@click.argument('remote', required=False)
-@click.option('-a',
-              '--rclone-arg',
-              'rclone_args',
-              multiple=True,
-              help='Extra argument passed to rclone bisync. May be repeated.')
-@click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
-@click.option('-k',
-              '--kind',
-              type=click.Choice(('launchd', 'systemd-system', 'systemd-user')),
-              help='Service manager to target. Defaults to the one native to this platform.')
-@click.option('-n', '--dry-run', is_flag=True, help='Print the service definition and exit.')
-@click.option('--dedupe-interval',
-              default=DEFAULT_DEDUPE_SECONDS,
-              type=float,
-              help='Shortest wait between deduplications. 0 disables them.')
-@click.option('--dedupe-mode',
-              default=DEFAULT_DEDUPE_MODE,
-              type=click.Choice(
-                  ('first', 'largest', 'newest', 'oldest', 'rename', 'skip', 'smallest')),
-              help='What deduplication keeps out of the files that share a name.')
-@click.option('--idle',
-              default=DEFAULT_IDLE_SECONDS,
-              type=float,
-              help='Seconds of quiet before a burst of writes is synchronised.')
-@click.option('--max-syncs-per-minute',
-              default=DEFAULT_MAX_SYNCS_PER_MINUTE,
-              type=int,
-              help='Synchronisations allowed in a minute. 0 allows any rate.')
-@click.option('--name', help='Service name. Defaults to a name based on LOCAL.')
-@click.option('--no-enable', is_flag=True, help='Do not enable and start the service.')
-@click.option('--poll',
-              default=DEFAULT_POLL_SECONDS,
-              type=float,
-              help='Longest wait between synchronisations.')
-@click.option('-r',
-              '--remote-name',
-              default=DEFAULT_REMOTE_NAME,
-              help='rclone remote to use when REMOTE is not given.')
-@click.option('--rclone-config',
-              type=click.Path(dir_okay=False, path_type=Path),
-              help='Configuration file rclone reads. Defaults to the one rclone reports.')
-@click.option('--remote-poll',
-              default=DEFAULT_REMOTE_POLL_SECONDS,
-              type=float,
-              help='Wait between reads of the Google Drive changes feed. 0 disables them.')
-@click.option('--user', help='Account the service runs as. Only used with systemd-system.')
-def make_rclone_bisync_service_main(local: Path,
-                                    remote: str | None = None,
-                                    rclone_args: Sequence[str] = (),
-                                    kind: ServiceKind | None = None,
-                                    name: str | None = None,
-                                    rclone_config: Path | None = None,
-                                    remote_name: str = DEFAULT_REMOTE_NAME,
-                                    user: str | None = None,
-                                    dedupe_interval: float = DEFAULT_DEDUPE_SECONDS,
-                                    dedupe_mode: DedupeMode = DEFAULT_DEDUPE_MODE,
-                                    idle: float = DEFAULT_IDLE_SECONDS,
-                                    max_syncs_per_minute: int = DEFAULT_MAX_SYNCS_PER_MINUTE,
-                                    poll: float = DEFAULT_POLL_SECONDS,
-                                    remote_poll: float = DEFAULT_REMOTE_POLL_SECONDS,
-                                    *,
-                                    debug: bool = False,
-                                    dry_run: bool = False,
-                                    no_enable: bool = False) -> None:
-    """
-    Install a service that keeps LOCAL in bidirectional sync with REMOTE.
+def _rclone_config(params: Mapping[str, Any], settings: ServiceSettings) -> Path | None:
+    if config := params.get('rclone_config'):
+        return Path(config).resolve()
+    if settings.kind == 'systemd-system' and settings.service_user:
+        # The command writing the service may run as an account other than the service user.
+        # The service reads the configuration file of the service user.
+        try:
+            home = Path(f'~{settings.service_user}').expanduser()
+        except RuntimeError as e:
+            msg = f'Account {settings.service_user} does not exist.'
+            raise click.BadParameter(msg, param_hint='--service-user') from e
+        return home / '.config' / 'rclone' / 'rclone.conf'
+    return None
 
-    REMOTE defaults to a directory of the same name as LOCAL under the remote named by
-    --remote-name. Installing a systemd-system service requires root privileges.
-    """  # ruff: ignore[docstring-missing-exception]
-    setup_logging(debug=debug, loggers={'deltona': {}})
-    if rclone_config:
-        os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())
-    kind = kind or default_service_kind()
-    name = name or default_service_name(local)
-    remote = remote or default_remote(local, remote_name)
+
+def _rclone_password() -> str:
+    return keyring_secret(RCLONE_KEYRING_SERVICE, RCLONE_KEYRING_USERNAME,
+                          'rclone configuration password')
+
+
+def _bisync_service(ctx: click.Context, settings: ServiceSettings) -> ServicePlan:
+    params = ctx.params
+    local: Path = params['local'].resolve()
+    remote = params['remote'] or default_remote(local, params['remote_name'])
+    config = _rclone_config(params, settings)
     command = [
         shutil.which('rclone-bisyncd') or 'rclone-bisyncd',
-        str(local.resolve()), remote, '--dedupe-interval',
-        str(dedupe_interval), '--dedupe-mode', dedupe_mode, '--idle',
-        str(idle), '--max-syncs-per-minute',
-        str(max_syncs_per_minute), '--poll',
-        str(poll), '--remote-poll',
-        str(remote_poll)
+        str(local), remote, '--dedupe-interval',
+        str(params['dedupe_interval']), '--dedupe-mode', params['dedupe_mode'], '--idle',
+        str(params['idle']), '--max-syncs-per-minute',
+        str(params['max_syncs_per_minute']), '--poll',
+        str(params['poll']), '--remote-poll',
+        str(params['remote_poll'])
     ]
-    if rclone_config:
-        command += ['--rclone-config', str(rclone_config.resolve())]
-    for arg in rclone_args:
+    if config:
+        command += ['--rclone-config', str(config)]
+    for arg in params['rclone_args']:
         command += ['--rclone-arg', arg]
-    description = f'Bidirectional rclone sync of {local} with {remote}.'
-    if dry_run:
-        click.echo(generate_service(kind, name, command, description=description, user=user))
-        return
-    try:
-        path = install_service(kind,
-                               name,
-                               command,
-                               description=description,
-                               enable=not no_enable,
-                               user=user)
-    except sp.CalledProcessError as e:
-        click.echo(f'Failed to enable {name}.', err=True)
-        raise click.Abort from e
-    except FileNotFoundError as e:
-        click.echo(f'{e.filename} is not installed.', err=True)
-        raise click.Abort from e
-    click.echo(f'Installed {path}.')
+    return ServicePlan(
+        command=command,
+        name=settings.name or default_service_name(local),
+        options={
+            'description': f'Bidirectional rclone sync of {local} with {remote}.',
+            'extra_service_lines': BISYNC_SERVICE_LINES,
+            'user': settings.service_user
+        },
+        secrets={
+            KEYRING_CREDENTIAL_NAME:
+                partial(keyring_credential,
+                        {RCLONE_KEYRING_SERVICE: {
+                            RCLONE_KEYRING_USERNAME: _rclone_password
+                        }})
+        } if config_is_encrypted(config or rclone_config_path()) else {})
 
 
-@click.command(context_settings=CONTEXT_SETTINGS)
-@click.argument('local', type=click.Path(dir_okay=True, file_okay=False, path_type=Path))
-@click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
-@click.option('-k',
-              '--kind',
-              type=click.Choice(('launchd', 'systemd-system', 'systemd-user')),
-              help='Service manager to target. Defaults to the one native to this platform.')
-@click.option('--name', help='Service name. Defaults to a name based on LOCAL.')
-def remove_rclone_bisync_service_main(local: Path,
-                                      kind: ServiceKind | None = None,
-                                      name: str | None = None,
-                                      *,
-                                      debug: bool = False) -> None:
-    """
-    Uninstall the service that keeps LOCAL in bidirectional sync.
-
-    LOCAL does not have to exist. Removing a systemd-system service requires root privileges.
-    """  # ruff: ignore[docstring-missing-exception]
-    setup_logging(debug=debug, loggers={'deltona': {}})
-    kind = kind or default_service_kind()
-    name = name or default_service_name(local)
-    try:
-        path = uninstall_service(kind, name)
-    except sp.CalledProcessError as e:
-        click.echo(f'Failed to remove {name}.', err=True)
-        raise click.Abort from e
-    except FileNotFoundError as e:
-        click.echo(f'{e.filename} is not installed.', err=True)
-        raise click.Abort from e
-    if path is None:
-        click.echo(f'No {kind} service named {name}.', err=True)
-        raise click.exceptions.Exit(1)
-    click.echo(f'Removed {path}.')
+def _download_service(ctx: click.Context, settings: ServiceSettings) -> ServicePlan:
+    if settings.kind == 'systemd-system' and not settings.service_user:
+        # The sandbox removes every capability, so root could not write to LOCAL.
+        msg = 'A systemd-system service requires --service-user.'
+        raise click.UsageError(msg)
+    params = ctx.params
+    local: Path = params['local'].resolve()
+    config = _rclone_config(params, settings)
+    name = settings.name or f'rclone-download-{slugify(local.name)}'
+    command = [shutil.which('rclone-download') or 'rclone-download', params['remote'], str(local)]
+    if config:
+        command += ['--rclone-config', str(config)]
+    for arg in params['rclone_args']:
+        command += ['--rclone-arg', arg]
+    password_needed = config_is_encrypted(config or rclone_config_path())
+    environment = {} if settings.kind == 'launchd' else {'RCLONE_CACHE_DIR': f'%C/{name}'}
+    if password_needed and settings.kind != 'launchd':
+        # The password is a plain credential. The service does not need keyrings-systemd-creds.
+        # ruff: ignore[hardcoded-password-string]
+        environment['RCLONE_PASSWORD_COMMAND'] = 'cat %d/rclone-pass'
+    return ServicePlan(
+        command=command,
+        name=name,
+        options={
+            'description': f'One-way download of {params["remote"]} to {local}.',
+            'environment': environment,
+            'extra_service_lines': (f'CacheDirectory={name}',),
+            'harden': True,
+            'interval': params['interval'],
+            'read_write_paths': (local, *((config.parent,) if config else ())),
+            'user': settings.service_user
+        },
+        secrets={'rclone-pass': lambda: _rclone_password().encode()} if password_needed else {})
 
 
 def _syslog_handler() -> dict[str, Any]:
@@ -648,8 +603,8 @@ def _run_bisyncd(local: Path, remote: str, rclone_args: Sequence[str], *, dedupe
 
 
 @click.command(context_settings=CONTEXT_SETTINGS)
-@click.argument('local',
-                type=click.Path(exists=True, dir_okay=True, file_okay=False, path_type=Path))
+@service_flags(_bisync_service)
+@click.argument('local', type=click.Path(dir_okay=True, file_okay=False, path_type=Path))
 @click.argument('remote', required=False)
 @click.option('-a',
               '--rclone-arg',
@@ -712,7 +667,15 @@ def rclone_bisyncd_main(local: Path,
     REMOTE defaults to a directory of the same name as LOCAL under the remote named by
     --remote-name. Changes made on a Google Drive remote are noticed by reading its changes feed.
     Warnings and worse always go to the system log. Only one instance per directory runs at a time.
+
+    An encrypted rclone configuration is unlocked with the password in the keyring under service
+    rclone and username config. A systemd service reads the password from an encrypted credential
+    that --install-service fills from the keyring, and needs keyrings-systemd-creds installed
+    beside deltona.
     """  # ruff: ignore[docstring-missing-exception]
+    if not local.is_dir():
+        msg = f'Directory {local} does not exist.'
+        raise click.BadParameter(msg, param_hint='LOCAL')
     syslog = _syslog_handler()
     setup_logging(debug=debug,
                   formatters={'syslog': {
@@ -724,6 +687,7 @@ def rclone_bisyncd_main(local: Path,
     # rclone reads this too, so every rclone the daemon starts uses the same file.
     if rclone_config:
         os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())
+    use_keyring_config_password()
     remote = remote or default_remote(local, remote_name)
     try:
         with single_instance(local):
@@ -741,6 +705,53 @@ def rclone_bisyncd_main(local: Path,
     except (AlreadyRunning, InvalidCredentials) as e:
         click.echo(str(e), err=True)
         raise click.Abort from e
+    except sp.CalledProcessError as e:
+        click.echo(f'rclone exited with status {e.returncode}.', err=True)
+        raise click.Abort from e
+    except FileNotFoundError as e:
+        click.echo(f'{e.filename} is not installed.', err=True)
+        raise click.Abort from e
+
+
+@click.command(context_settings=CONTEXT_SETTINGS)
+@service_flags(_download_service)
+@click.argument('remote')
+@click.argument('local', type=click.Path(dir_okay=True, file_okay=False, path_type=Path))
+@click.option('-a',
+              '--rclone-arg',
+              'rclone_args',
+              multiple=True,
+              help='Extra argument passed to rclone copy. May be repeated.')
+@click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
+@click.option('--interval',
+              default=3600.0,
+              show_default=True,
+              type=click.FloatRange(min=1.0),
+              help='Seconds between downloads when run as a service.')
+@click.option('--rclone-config',
+              type=click.Path(dir_okay=False, path_type=Path),
+              help='Configuration file rclone reads. Defaults to the one rclone reports.')
+def rclone_download_main(
+        remote: str,
+        local: Path,
+        rclone_args: Sequence[str] = (),
+        interval: float = 3600.0,  # ruff: ignore[unused-function-argument]
+        rclone_config: Path | None = None,
+        *,
+        debug: bool = False) -> None:
+    """
+    Copy REMOTE into LOCAL once. Files deleted from REMOTE are never deleted from LOCAL.
+
+    An encrypted rclone configuration is unlocked with the password in the keyring under service
+    rclone and username config. A systemd service runs on a timer every --interval seconds and
+    reads the password from an encrypted credential that --install-service fills from the keyring.
+    """  # ruff: ignore[docstring-missing-exception]
+    setup_logging(debug=debug, loggers={'deltona': {}})
+    if rclone_config:
+        os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())
+    use_keyring_config_password()
+    try:
+        download(remote, local, rclone_args)
     except sp.CalledProcessError as e:
         click.echo(f'rclone exited with status {e.returncode}.', err=True)
         raise click.Abort from e
@@ -857,6 +868,7 @@ def rclone_drive_changes_main(remote: str | None = None,
     setup_logging(debug=debug, loggers={'deltona': {}})
     if rclone_config:
         os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())
+    use_keyring_config_password()
     start = _bound(since, '--since')
     end = _bound(until, '--until') if until else None
     try:
