@@ -64,6 +64,8 @@ connecttimeout
 consolas
 coveragerc
 coverallsapp
+creds
+credstore
 cryptenroll
 cryptsetup
 crypttab
@@ -286,6 +288,7 @@ omnibox
 onedrive
 onefile
 oneline
+oneshot
 oscrypt
 otherfilerc
 paramiko
@@ -323,6 +326,7 @@ pyperclip
 pypi
 pyproject
 pytest
+pytestmark
 pythonhosted
 pyyaml
 qiiii
@@ -377,6 +381,7 @@ spouseblindness
 statusline
 strerror
 strptime
+suidsgid
 suppressmsgboxes
 syft
 tahoma
@@ -396,6 +401,7 @@ totalallowances
 tracknumber
 tryfirst
 ttitle
+tunables
 tvos
 txxx
 ubyte
@@ -416,6 +422,7 @@ unidecode
 uninhibit
 unwalkable
 urldecode
+usefixtures
 userprofile
 varint
 varints
