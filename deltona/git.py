@@ -561,7 +561,7 @@ def github_token(key: str) -> str | None:
     """
     Get the GitHub token for a keyring key.
 
-    A systemd service reads the token through the ``keyrings-systemd-creds`` keyring backend.
+    A systemd service reads the token through the ``systemd-creds-keyring`` keyring backend.
 
     Parameters
     ----------

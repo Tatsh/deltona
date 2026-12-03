@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+### Changed
+
+- The keyring backend that systemd services need is now named `systemd-creds-keyring` (formerly
+  `keyrings-systemd-creds`, whose 0.0.1 cannot be imported when `keyrings.alt` is installed). The
+  install hint and documentation now say `uv tool install deltona --with systemd-creds-keyring`.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

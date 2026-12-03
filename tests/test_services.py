@@ -426,6 +426,6 @@ def test_encrypt_credential_warns_without_the_backend(mocker: MockerFixture, tmp
     mocker.patch('deltona.services.sp.run', return_value=mocker.MagicMock(stdout=b'x'))
     with caplog.at_level(logging.WARNING, logger='deltona.services'):
         encrypt_credential('systemd-user', 'x', b'plain', name=name)
-    assert ('keyrings-systemd-creds is not installed' in caplog.text) is warned
+    assert ('systemd-creds-keyring is not installed' in caplog.text) is warned
     if name == 'keyring':
         mock_entry_points.assert_called_once_with(group='keyring.backends', name='systemd-creds')

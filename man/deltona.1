@@ -237,7 +237,7 @@ Warnings and worse always go to the system log. Only one instance per directory 
 .sp
 An encrypted rclone configuration is unlocked with the password in the keyring under service
 rclone and username config. A systemd service reads the password from an encrypted credential
-that \-\-install\-service fills from the keyring, and needs keyrings\-systemd\-creds installed
+that \-\-install\-service fills from the keyring, and needs systemd\-creds\-keyring installed
 beside deltona.
 .sp
 Usage
@@ -1190,7 +1190,7 @@ is what makes the daemon correct rather than merely quick.
 .sp
 A systemd service reads the GitHub token, and the Gmail credentials for \-\-email, from an
 encrypted credential that \-\-install\-service fills from the keyring. The service needs
-keyrings\-systemd\-creds installed beside deltona.
+systemd\-creds\-keyring installed beside deltona.
 .sp
 Usage
 .INDENT 0.0

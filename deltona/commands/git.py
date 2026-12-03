@@ -428,7 +428,7 @@ def merge_dependabot_prs_main(
 
     A systemd service reads the GitHub token, and the Gmail credentials for --email, from an
     encrypted credential that --install-service fills from the keyring. The service needs
-    keyrings-systemd-creds installed beside deltona.
+    systemd-creds-keyring installed beside deltona.
     """
     setup_logging(debug=debug,
                   loggers={
@@ -484,7 +484,7 @@ def merge_pre_commit_ci_prs_main(
 
     A systemd service reads the GitHub token, and the Gmail credentials for --email, from an
     encrypted credential that --install-service fills from the keyring. The service needs
-    keyrings-systemd-creds installed beside deltona.
+    systemd-creds-keyring installed beside deltona.
     """
     setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})
     _run_merge_command(merge_pre_commit_ci_pull_requests,

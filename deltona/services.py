@@ -36,7 +36,7 @@ Kind of service manager a service definition targets.
 """
 KEYRING_CREDENTIAL_NAME = 'keyring'
 """
-Name of the credential the ``keyrings-systemd-creds`` keyring backend reads.
+Name of the credential the ``systemd-creds-keyring`` keyring backend reads.
 
 :meta hide-value:
 """
@@ -277,8 +277,8 @@ def encrypt_credential(kind: ServiceKind, file_name: str, data: bytes, *, name: 
 
     A ``systemd-system`` credential needs root privileges. A ``systemd-user`` credential is scoped
     to the account writing it. Scoping to an account requires systemd 256. A credential named
-    :py:data:`KEYRING_CREDENTIAL_NAME` is read through the ``keyrings-systemd-creds`` keyring
-    backend. A warning is logged when ``keyrings-systemd-creds`` is not installed in the current
+    :py:data:`KEYRING_CREDENTIAL_NAME` is read through the ``systemd-creds-keyring`` keyring
+    backend. A warning is logged when ``systemd-creds-keyring`` is not installed in the current
     environment.
 
     Parameters
@@ -305,10 +305,10 @@ def encrypt_credential(kind: ServiceKind, file_name: str, data: bytes, *, name: 
     if name == KEYRING_CREDENTIAL_NAME and not entry_points(group='keyring.backends',
                                                             name='systemd-creds'):
         log.warning(
-            'keyrings-systemd-creds is not installed. The service cannot read its secrets without'
-            ' keyrings-systemd-creds. Install keyrings-systemd-creds beside deltona, for example'
+            'systemd-creds-keyring is not installed. The service cannot read its secrets without'
+            ' systemd-creds-keyring. Install systemd-creds-keyring beside deltona, for example'
             ' with'
-            ' `uv tool install deltona --with keyrings-systemd-creds`.')
+            ' `uv tool install deltona --with systemd-creds-keyring`.')
     path = credential_path(kind, file_name)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     encrypted = sp.run(('systemd-creds', *(('--user',) if kind == 'systemd-user' else

@@ -94,7 +94,7 @@ def keyring_secret(service: str, username: str, prompt: str) -> str:
 
 def keyring_credential(secrets: Mapping[str, Mapping[str, Callable[[], str]]]) -> bytes:
     """
-    Build the plaintext of the credential the ``keyrings-systemd-creds`` keyring backend reads.
+    Build the plaintext of the credential the ``systemd-creds-keyring`` keyring backend reads.
 
     Parameters
     ----------

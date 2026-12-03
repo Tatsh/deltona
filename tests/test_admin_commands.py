@@ -1183,7 +1183,7 @@ def test_rclone_download_main_install_service_encrypted_config(mocker: MockerFix
         str(config), '-k', 'systemd-user', '--name', 'dl', '--install-service'
     ])
     assert result.exit_code == 0, result.output
-    # A plain credential does not require keyrings-systemd-creds in the service.
+    # A plain credential does not require systemd-creds-keyring in the service.
     mock_encrypt.assert_called_once_with('systemd-user',
                                          'dl.rclone-pass',
                                          b'pw',

@@ -599,7 +599,7 @@ def _download_service(ctx: click.Context, settings: ServiceSettings) -> ServiceP
     password_needed = config_is_encrypted(config or rclone_config_path())
     environment = {} if settings.kind == 'launchd' else {'RCLONE_CACHE_DIR': f'%C/{name}'}
     if password_needed and settings.kind != 'launchd':
-        # The password is a plain credential. The service does not need keyrings-systemd-creds.
+        # The password is a plain credential. The service does not need systemd-creds-keyring.
         # ruff: ignore[hardcoded-password-string]
         environment['RCLONE_PASSWORD_COMMAND'] = 'cat %d/rclone-pass'
     return ServicePlan(
@@ -720,7 +720,7 @@ def rclone_bisyncd_main(local: Path,
 
     An encrypted rclone configuration is unlocked with the password in the keyring under service
     rclone and username config. A systemd service reads the password from an encrypted credential
-    that --install-service fills from the keyring, and needs keyrings-systemd-creds installed
+    that --install-service fills from the keyring, and needs systemd-creds-keyring installed
     beside deltona.
     """  # ruff: ignore[docstring-missing-exception]
     if not local.is_dir():
