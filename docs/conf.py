@@ -23,6 +23,7 @@ extensions = [
     'sphinx_immaterial', 'sphinxcontrib.autodoc_pydantic', 'sphinxcontrib.jquery'
 ]
 extensions += ['sphinx_click']
+autodoc_preserve_defaults = True
 datatables_class = 'sphinx-datatable'
 datatables_options = {'paging': 0}
 datatables_version = '1.13.4'

@@ -3,6 +3,7 @@ chrome
 
 .. automodule:: deltona.chrome
    :members:
+   :no-index:
    :show-inheritance:
 
 .. automodule:: deltona.chrome.core

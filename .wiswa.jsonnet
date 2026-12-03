@@ -365,6 +365,11 @@ local utils = import 'utils.libsonnet';
       },
     ],
   },
+  docs_conf+: {
+    config+: {
+      autodoc_preserve_defaults: true,
+    },
+  },
   readthedocs+: {
     build+: {
       apt_packages: apt_packages,
