@@ -9,11 +9,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+## [0.6.1] - 2026-12-03
+
 ### Changed
 
-- The keyring backend that systemd services need is now named `systemd-creds-keyring` (formerly
+- The keyring backend that systemd services need is now `systemd-creds-keyring` (formerly
   `keyrings-systemd-creds`, whose 0.0.1 cannot be imported when `keyrings.alt` is installed). The
-  install hint and documentation now say `uv tool install deltona --with systemd-creds-keyring`.
+  install hint and documentation now read `uv tool install deltona --with systemd-creds-keyring`.
+- A systemd service that loads the `keyring` credential now sets
+  `PYTHON_KEYRING_BACKEND=systemd_creds_keyring.Keyring`, so keyring uses only that backend and
+  fails at start-up when it is missing, instead of choosing among every installed backend and
+  possibly reading a secret from another one. Run `--install-service` again to update an installed
+  unit.
 
 ## [0.6.0] - 2026-12-03
 
@@ -576,7 +583,8 @@ Minor release for testing the release process.
 
 First version. `check_bookmarks_html_urls` may have unresolved issues.
 
-[unreleased]: https://github.com/Tatsh/deltona/compare/v0.6.0...HEAD
+[unreleased]: https://github.com/Tatsh/deltona/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Tatsh/deltona/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Tatsh/deltona/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Tatsh/deltona/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Tatsh/deltona/compare/v0.4.0...v0.5.0

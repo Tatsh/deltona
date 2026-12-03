@@ -273,6 +273,31 @@ def test_generate_service_systemd_options() -> None:
     assert 'Restart=on-failure' in text
 
 
+@pytest.mark.parametrize(('credentials', 'environment', 'expected'), [
+    ({
+        'keyring': Path('/x.keyring')
+    }, {}, 'Environment="PYTHON_KEYRING_BACKEND=systemd_creds_keyring.Keyring"'),
+    ({
+        'keyring': Path('/x.keyring')
+    }, {
+        'PYTHON_KEYRING_BACKEND': 'other.Keyring'
+    }, 'Environment="PYTHON_KEYRING_BACKEND=other.Keyring"'),
+    ({
+        'rclone-config-password': Path('/x.password')
+    }, {}, None),
+])
+@pytest.mark.parametrize('kind', ['systemd-system', 'systemd-user'])
+def test_generate_service_pins_keyring_backend(kind: ServiceKind, credentials: dict[str, Path],
+                                               environment: dict[str, str],
+                                               expected: str | None) -> None:
+    lines = generate_service(kind,
+                             'x', ('/bin/thing',),
+                             credentials=credentials,
+                             environment=environment).splitlines()
+    backend_lines = [line for line in lines if 'PYTHON_KEYRING_BACKEND' in line]
+    assert backend_lines == ([expected] if expected else [])
+
+
 def test_generate_service_harden_only_system() -> None:
     text = generate_service('systemd-user',
                             'x', ('/bin/thing',),

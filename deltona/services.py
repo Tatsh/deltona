@@ -22,15 +22,21 @@ if TYPE_CHECKING:
 
     from deltona.typing import ServiceOptions
 
-__all__ = ('DEFAULT_DESCRIPTION', 'KEYRING_CREDENTIAL_NAME', 'LAUNCHD_LABEL_PREFIX',
-           'SYSTEMD_HARDENING', 'ServiceKind', 'credential_path', 'default_service_kind',
-           'disable_service', 'enable_service', 'encrypt_credential', 'generate_service',
-           'generate_timer', 'install_service', 'launchd_label', 'service_path', 'timer_path',
-           'uninstall_service')
+__all__ = ('DEFAULT_DESCRIPTION', 'KEYRING_BACKEND', 'KEYRING_CREDENTIAL_NAME',
+           'LAUNCHD_LABEL_PREFIX', 'SYSTEMD_HARDENING', 'ServiceKind', 'credential_path',
+           'default_service_kind', 'disable_service', 'enable_service', 'encrypt_credential',
+           'generate_service', 'generate_timer', 'install_service', 'launchd_label', 'service_path',
+           'timer_path', 'uninstall_service')
 
 ServiceKind: TypeAlias = Literal['launchd', 'systemd-system', 'systemd-user']
 """
 Kind of service manager a service definition targets.
+
+:meta hide-value:
+"""
+KEYRING_BACKEND = 'systemd_creds_keyring.Keyring'
+"""
+Keyring backend a systemd service that loads :py:data:`KEYRING_CREDENTIAL_NAME` is pinned to.
 
 :meta hide-value:
 """
@@ -225,6 +231,10 @@ def generate_service(kind: ServiceKind, name: str, command: Sequence[str],
     lines.append(f'ExecStart={" ".join(quote(part) for part in command)}')
     if not interval:
         lines += ['Restart=on-failure', 'RestartSec=30']
+    if KEYRING_CREDENTIAL_NAME in options.get('credentials', {}):
+        # Without this, keyring picks among every installed backend and can fall back to another
+        # one when the credential lacks an entry.
+        environment = {'PYTHON_KEYRING_BACKEND': KEYRING_BACKEND, **environment}
     lines += [
         f'Environment={_systemd_quote(f"{key}={value}")}' for key, value in environment.items()
     ]
