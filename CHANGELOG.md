@@ -17,10 +17,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `keyrings-systemd-creds`, whose 0.0.1 cannot be imported when `keyrings.alt` is installed). The
   install hint and documentation now read `uv tool install deltona --with systemd-creds-keyring`.
 - A systemd service that loads the `keyring` credential now sets
-  `PYTHON_KEYRING_BACKEND=systemd_creds_keyring.Keyring`, so keyring uses only that backend and
-  fails at start-up when it is missing, instead of choosing among every installed backend and
-  possibly reading a secret from another one. Run `--install-service` again to update an installed
-  unit.
+  `PYTHON_KEYRING_BACKEND=systemd_creds_keyring.Keyring`. Keyring then uses only that backend and
+  fails at start-up when the backend is missing, instead of choosing among every installed backend
+  and possibly reading a secret from another one. Run `--install-service` again to update an
+  installed unit.
 
 ## [0.6.0] - 2026-12-03
 
