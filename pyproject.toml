@@ -4,22 +4,22 @@ requires = ["hatchling"]
 
 [dependency-groups]
 dev = [
-  "commitizen>=4.19.4",
+  "commitizen>=4.20.1",
   "cz-path>=0.0.7",
   "mypy>=2.4.1",
   "pydbus-stubs>=0; sys_platform == 'linux'",
   "ruff==0.17.6",
-  "ty>=0.0.107",
+  "ty>=0.0.111",
   "types-beautifulsoup4>=4.12.0.20250516",
   "types-binaryornot>=0.4.0.20260712",
-  "types-paramiko>=5.1.0.20261030",
-  "types-pexpect>=4.9.0.20260518",
+  "types-paramiko>=5.1.0.20261125",
+  "types-pexpect>=4.9.0.20261122",
   "types-pillow>=10.2.0.20240822",
-  "types-psutil>=7.2.2.20261111",
+  "types-psutil>=7.2.2.20261122",
   "types-pyperclip>=1.11.0.20260508",
-  "types-pyyaml>=6.0.12.20261113",
+  "types-pyyaml>=6.0.12.20261122",
   "types-send2trash>=2.2.0.20261114",
-  "types-yt-dlp>=2026.8.19.20261030",
+  "types-yt-dlp>=2026.8.19.20261123",
   "yapf>=0.43.0"
 ]
 docs = [
@@ -78,7 +78,7 @@ dependencies = [
   "niquests>=3.21.3",
   "pathspec>=1.1.1",
   "rich>=15.0.0",
-  "tomlkit>=0.15.2",
+  "tomlkit>=0.15.3",
   "typing-extensions>=4.16.0"
 ]
 description = "A lot of uncategorised utilities."
@@ -94,17 +94,17 @@ email = "audvare@gmail.com"
 name = "Andrew Udvare"
 
 [project.optional-dependencies]
-admin = ["keyring>=25.7.0", "paramiko>=5.1.0", "platformdirs>=4.14.7", "watchdog>=7.1.0"]
-chrome = ["cryptography>=50.0.2", "keyring>=25.7.0", "platformdirs>=4.14.7"]
+admin = ["keyring>=25.7.0", "paramiko>=5.1.0", "platformdirs>=4.14.8", "watchdog>=7.1.1"]
+chrome = ["cryptography>=50.0.2", "keyring>=25.7.0", "platformdirs>=4.14.8"]
 desktop = [
   "pydbus>=0.6.0; sys_platform == 'linux'",
   "pygobject>=3.58.1; sys_platform == 'linux'",
   "pyperclip>=1.11.0"
 ]
-git = ["gidgethub>=6.0.1", "gitpython>=3.2.1", "keyring>=25.7.0", "platformdirs>=4.14.7"]
-media = ["keyring>=25.7.0", "mutagen>=1.48.1", "platformdirs>=4.14.7", "send2trash>=2.2.0"]
-string = ["pyyaml>=6.0.3", "unidecode>=1.4.0", "yt-dlp>=2026.10.26"]
-wine = ["pexpect>=4.9.0", "platformdirs>=4.14.7", "psutil>=7.2.2", "python-xz>=0.7.0"]
+git = ["gidgethub>=6.0.1", "gitpython>=3.2.1", "keyring>=25.7.0", "platformdirs>=4.14.8"]
+media = ["keyring>=25.7.0", "mutagen>=1.48.1", "platformdirs>=4.14.8", "send2trash>=2.2.0"]
+string = ["pyyaml>=6.0.4", "unidecode>=1.4.0", "yt-dlp>=2026.11.23"]
+wine = ["pexpect>=4.9.0", "platformdirs>=4.14.8", "psutil>=7.2.2", "python-xz>=0.7.0"]
 www = ["beautifulsoup4>=4.15.0", "html5lib>=1.1", "keyring>=25.7.0", "pillow>=13.0.0"]
 
 [project.scripts]
