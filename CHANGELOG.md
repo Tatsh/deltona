@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 
 - `chrome-dump` subcommands for LevelDB-backed storage: `list-local-storage`,
@@ -33,7 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   device-mapper device, and ATA port. It reads sysfs and the udev database and does not require
   privileges. `deltona.system.get_disks()` returns the same information.
 - `list-luks-dead-disks` lists `/etc/crypttab` entries whose LUKS container blkid no longer
-  detects and reports whether each mapping is still open. `deltona.system.dead_luks_entries()`
+  detects, and reports whether each mapping is still open. `deltona.system.dead_luks_entries()`
   and `live_luks_uuids()` return the same information.
 
 ### Changed
@@ -51,8 +53,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `deltona.rclone.generate_service()` and `install_service()`. Pass
   `deltona.rclone.BISYNC_SERVICE_LINES` to `deltona.services` instead.
 - Support for Python 3.10. Python 3.11 or later is now required.
-- The `timeout` parameter of `deltona.media.cddb_query()`. Each HTTP request still times out after
+- `timeout` parameter of `deltona.media.cddb_query()`. Each HTTP request still times out after
   5 seconds. Wrap the call in `asyncio.timeout()` for an overall limit.
+
+### Fixed
+
+- `deltona.windows.NameTooLong` passed itself as the first exception argument, and `str()`
+  displayed a tuple instead of the message.
 
 ## [0.5.1] - 2026-09-21
 
@@ -563,7 +570,9 @@ Minor release for testing the release process.
 
 First version. `check_bookmarks_html_urls` may have unresolved issues.
 
-[unreleased]: https://github.com/Tatsh/deltona/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/Tatsh/deltona/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Tatsh/deltona/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/Tatsh/deltona/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Tatsh/deltona/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Tatsh/deltona/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Tatsh/deltona/compare/v0.2.4...v0.3.0

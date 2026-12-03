@@ -27,9 +27,9 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "DELTONA" "1" "Sep 21, 2026" "0.5.1" "deltona"
+.TH "DELTONA" "1" "Dec 03, 2026" "0.6.0" "deltona"
 .SH NAME
-deltona \- deltona v0.5.1
+deltona \- deltona v0.6.0
 .sp
 A lot of uncategorised utilities.
 .SH CLEAN-OLD-KERNELS-MODULES
@@ -172,120 +172,23 @@ Arguments
 .B FILES
 Optional argument(s)
 .UNINDENT
-.SH MAKE-RCLONE-BISYNC-SERVICE
+.SH LIST-LUKS-DEAD-DISKS
 .sp
-Install a service that keeps LOCAL in bidirectional sync with REMOTE.
+List /etc/crypttab entries whose LUKS container cannot be read.
 .sp
-REMOTE defaults to a directory of the same name as LOCAL under the remote named by
-\-\-remote\-name. Installing a systemd\-system service requires root privileges.
+Each line is UUID, mapping name, and state, separated by tabs. The state is \(aqOPEN BUT UNBACKED\(aq
+when the mapping is still open. A volume with an open but unbacked mapping works until the next
+reboot. After a reboot, the volume cannot be opened again. Otherwise the state is \(aqmissing\(aq.
+Exits with status 1 when any entry is listed. Requires root privileges.
 .sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
 .sp
 .EX
-make\-rclone\-bisync\-service [OPTIONS] LOCAL [REMOTE]
+list\-luks\-dead\-disks [OPTIONS]
 .EE
 .UNINDENT
-.UNINDENT
-.sp
-Options
-.INDENT 0.0
-.TP
-.B \-a, \-\-rclone\-arg <rclone_args>
-Extra argument passed to rclone bisync. May be repeated.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-d, \-\-debug
-Enable debug output.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-k, \-\-kind <kind>
-Service manager to target. Defaults to the one native to this platform.
-.INDENT 7.0
-.TP
-.B Options
-launchd | systemd\-system | systemd\-user
-.UNINDENT
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-n, \-\-dry\-run
-Print the service definition and exit.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-dedupe\-interval <dedupe_interval>
-Shortest wait between deduplications. 0 disables them.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-dedupe\-mode <dedupe_mode>
-What deduplication keeps out of the files that share a name.
-.INDENT 7.0
-.TP
-.B Options
-first | largest | newest | oldest | rename | skip | smallest
-.UNINDENT
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-idle <idle>
-Seconds of quiet before a burst of writes is synchronised.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-max\-syncs\-per\-minute <max_syncs_per_minute>
-Synchronisations allowed in a minute. 0 allows any rate.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-name <name>
-Service name. Defaults to a name based on LOCAL.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-no\-enable
-Do not enable and start the service.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-poll <poll>
-Longest wait between synchronisations.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-r, \-\-remote\-name <remote_name>
-rclone remote to use when REMOTE is not given.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-rclone\-config <rclone_config>
-Configuration file rclone reads. Defaults to the one rclone reports.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-remote\-poll <remote_poll>
-Wait between reads of the Google Drive changes feed. 0 disables them.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-user <user>
-Account the service runs as. Only used with systemd\-system.
-.UNINDENT
-.sp
-Arguments
-.INDENT 0.0
-.TP
-.B LOCAL
-Required argument
-.UNINDENT
-.INDENT 0.0
-.TP
-.B REMOTE
-Optional argument
 .UNINDENT
 .SH PATCH-BUNDLE
 .sp
@@ -332,6 +235,11 @@ REMOTE defaults to a directory of the same name as LOCAL under the remote named 
 \-\-remote\-name. Changes made on a Google Drive remote are noticed by reading its changes feed.
 Warnings and worse always go to the system log. Only one instance per directory runs at a time.
 .sp
+An encrypted rclone configuration is unlocked with the password in the keyring under service
+rclone and username config. A systemd service reads the password from an encrypted credential
+that \-\-install\-service fills from the keyring, and needs keyrings\-systemd\-creds installed
+beside deltona.
+.sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
@@ -343,6 +251,46 @@ rclone\-bisyncd [OPTIONS] LOCAL [REMOTE]
 .UNINDENT
 .sp
 Options
+.INDENT 0.0
+.TP
+.B \-k, \-\-kind <kind>
+Service manager to target. Defaults to the one native to the current platform.
+.INDENT 7.0
+.TP
+.B Options
+launchd | systemd\-system | systemd\-user
+.UNINDENT
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-name <name>
+Service name. Defaults to a name based on the command.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-no\-enable
+Write the service definition without starting the service.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-service\-user <service_user>
+Account a systemd\-system service runs as.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-generate\-service
+Print the service definition, then exit.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-install\-service
+Install the service with its credentials, then exit. Secrets come from the keyring, or are prompted for.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-uninstall\-service
+Remove the service and its credentials, then exit.
+.UNINDENT
 .INDENT 0.0
 .TP
 .B \-a, \-\-rclone\-arg <rclone_args>
@@ -420,6 +368,102 @@ Required argument
 .B REMOTE
 Optional argument
 .UNINDENT
+.SH RCLONE-DOWNLOAD
+.sp
+Copy REMOTE into LOCAL once. Files deleted from REMOTE are never deleted from LOCAL.
+.sp
+An encrypted rclone configuration is unlocked with the password in the keyring under service
+rclone and username config. A systemd service runs on a timer every \-\-interval seconds and
+reads the password from an encrypted credential that \-\-install\-service fills from the keyring.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+rclone\-download [OPTIONS] REMOTE LOCAL
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-k, \-\-kind <kind>
+Service manager to target. Defaults to the one native to the current platform.
+.INDENT 7.0
+.TP
+.B Options
+launchd | systemd\-system | systemd\-user
+.UNINDENT
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-name <name>
+Service name. Defaults to a name based on the command.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-no\-enable
+Write the service definition without starting the service.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-service\-user <service_user>
+Account a systemd\-system service runs as.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-generate\-service
+Print the service definition, then exit.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-install\-service
+Install the service with its credentials, then exit. Secrets come from the keyring, or are prompted for.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-uninstall\-service
+Remove the service and its credentials, then exit.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-a, \-\-rclone\-arg <rclone_args>
+Extra argument passed to rclone copy. May be repeated.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-d, \-\-debug
+Enable debug output.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-interval <interval>
+Seconds between downloads when run as a service.
+.INDENT 7.0
+.TP
+.B Default
+\fB3600.0\fP
+.UNINDENT
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-rclone\-config <rclone_config>
+Configuration file rclone reads. Defaults to the one rclone reports.
+.UNINDENT
+.sp
+Arguments
+.INDENT 0.0
+.TP
+.B REMOTE
+Required argument
+.UNINDENT
+.INDENT 0.0
+.TP
+.B LOCAL
+Required argument
+.UNINDENT
 .SH RCLONE-DRIVE-CHANGES
 .sp
 List files recently changed on the Google Drive account behind REMOTE.
@@ -487,49 +531,22 @@ Arguments
 .B REMOTE
 Optional argument
 .UNINDENT
-.SH REMOVE-RCLONE-BISYNC-SERVICE
+.SH SHOW-DISKS
 .sp
-Uninstall the service that keeps LOCAL in bidirectional sync.
+Show SCSI and SATA disks.
 .sp
-LOCAL does not have to exist. Removing a systemd\-system service requires root privileges.
+Columns are kernel name, size, model, serial number, device path, device\-mapper device on the
+disk or one of its partitions, and ATA port. Spaces in the size column are underscores.
+Privileges are not required.
 .sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
 .sp
 .EX
-remove\-rclone\-bisync\-service [OPTIONS] LOCAL
+show\-disks [OPTIONS]
 .EE
 .UNINDENT
-.UNINDENT
-.sp
-Options
-.INDENT 0.0
-.TP
-.B \-d, \-\-debug
-Enable debug output.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-k, \-\-kind <kind>
-Service manager to target. Defaults to the one native to this platform.
-.INDENT 7.0
-.TP
-.B Options
-launchd | systemd\-system | systemd\-user
-.UNINDENT
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-name <name>
-Service name. Defaults to a name based on LOCAL.
-.UNINDENT
-.sp
-Arguments
-.INDENT 0.0
-.TP
-.B LOCAL
-Required argument
 .UNINDENT
 .SH SLUG-RENAME
 .sp
@@ -1171,6 +1188,10 @@ every repository every \-\-sweep seconds regardless. A notification arrives only
 the account is subscribed to and has new pull request notifications enabled for, so the sweep
 is what makes the daemon correct rather than merely quick.
 .sp
+A systemd service reads the GitHub token, and the Gmail credentials for \-\-email, from an
+encrypted credential that \-\-install\-service fills from the keyring. The service needs
+keyrings\-systemd\-creds installed beside deltona.
+.sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
@@ -1182,6 +1203,46 @@ merge\-dependabot\-prs [OPTIONS]
 .UNINDENT
 .sp
 Options
+.INDENT 0.0
+.TP
+.B \-k, \-\-kind <kind>
+Service manager to target. Defaults to the one native to the current platform.
+.INDENT 7.0
+.TP
+.B Options
+launchd | systemd\-system | systemd\-user
+.UNINDENT
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-name <name>
+Service name. Defaults to a name based on the command.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-no\-enable
+Write the service definition without starting the service.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-service\-user <service_user>
+Account a systemd\-system service runs as.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-generate\-service
+Print the service definition, then exit.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-install\-service
+Install the service with its credentials, then exit. Secrets come from the keyring, or are prompted for.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-\-uninstall\-service
+Remove the service and its credentials, then exit.
+.UNINDENT
 .INDENT 0.0
 .TP
 .B \-A, \-\-archive\-email
@@ -1239,56 +1300,6 @@ Specific repository to process as NAME or OWNER/NAME. May be passed multiple tim
 .UNINDENT
 .INDENT 0.0
 .TP
-.B \-u, \-\-username <username>
-Username.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-api\-key <api_key>
-GitHub token to store for a machine with no keyring, readable only by the account and group the service runs as. Giving it as DELTONA_GITHUB_API_KEY keeps it out of the shell history.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-install\-service
-Install a service that merges whenever a pull request is notified about, then exit.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-k, \-\-kind <kind>
-Service manager to target. Defaults to the one native to this platform.
-.INDENT 7.0
-.TP
-.B Options
-launchd | systemd\-system | systemd\-user
-.UNINDENT
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-dry\-run
-Print what would be written or removed instead of doing it.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-name <name>
-Service name. Defaults to a name based on the command and \-\-username.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-no\-enable
-Write the service definition without starting anything.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-service\-group <service_group>
-Group given read access to the stored token.
-.UNINDENT
-.INDENT 0.0
-.TP
-.B \-\-service\-user <service_user>
-Account a systemd\-system service runs as.
-.UNINDENT
-.INDENT 0.0
-.TP
 .B \-\-sweep <sweep>
 Longest wait in seconds between passes over every repository.
 .INDENT 7.0
@@ -1299,24 +1310,13 @@ Longest wait in seconds between passes over every repository.
 .UNINDENT
 .INDENT 0.0
 .TP
-.B \-\-uninstall\-service
-Remove the installed service and exit.
+.B \-u, \-\-username <username>
+Username.
 .UNINDENT
 .INDENT 0.0
 .TP
 .B \-w, \-\-watch
-Keep running, merging whenever the bot opens a pull request.
-.UNINDENT
-.sp
-Environment variables
-.INDENT 0.0
-.TP
-.B DELTONA_GITHUB_API_KEY
-.INDENT 7.0
-.INDENT 3.5
-Provide a default for \fI\%\-\-api\-key\fP
-.UNINDENT
-.UNINDENT
+Run continuously, merging whenever the bot opens a pull request.
 .UNINDENT
 .SH ADD-CDDA-TIMES
 .sp
@@ -3119,6 +3119,51 @@ Arguments
 .B FOLDER
 Optional argument
 .UNINDENT
+.SS dump\-leveldb
+.sp
+Dump every record of a LevelDB database.
+.sp
+DATABASE is a directory relative to the profile, such as \fILocal Storage/leveldb\fP, or an
+absolute path.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump dump\-leveldb [OPTIONS] DATABASE
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-k, \-\-key\-prefix <key_prefix>
+Only show keys that start with this text.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
+.sp
+Arguments
+.INDENT 0.0
+.TP
+.B DATABASE
+Required argument
+.UNINDENT
 .SS list\-accounts
 .sp
 List the Google accounts signed in to a profile and their stored sign\-in tokens.
@@ -3458,6 +3503,54 @@ Profile directory name, display name, account name, or email.
 \fB\(aqDefault\(aq\fP
 .UNINDENT
 .UNINDENT
+.SS list\-extension\-storage
+.sp
+Dump the \fIchrome.storage\fP data of a profile\(aqs extensions.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump list\-extension\-storage [OPTIONS]
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-a, \-\-area <area>
+Storage area to read.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqlocal\(aq\fP
+.TP
+.B Options
+local | managed | sync
+.UNINDENT
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-i, \-\-id <extension_id>
+Show only the extension with this ID.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
 .SS list\-extensions
 .sp
 Dump every extension installed in a profile.
@@ -3640,6 +3733,106 @@ Show \fIkeyword_search_terms\fP instead.
 .TP
 .B \-\-urls\-only
 Show \fIurls\fP without joining \fIvisits\fP\&.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
+.SS list\-indexeddb
+.sp
+List a profile\(aqs IndexedDB databases and object stores.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump list\-indexeddb [OPTIONS]
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
+.SS list\-leveldb
+.sp
+List every LevelDB database in a profile.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump list\-leveldb [OPTIONS]
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
+.SS list\-local\-storage
+.sp
+Dump a profile\(aqs Local Storage.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump list\-local\-storage [OPTIONS]
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-m, \-\-metadata
+Show per\-origin size and timestamps.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-o, \-\-origin <origin>
+Only show items whose storage key includes this text.
 .UNINDENT
 .INDENT 0.0
 .TP
@@ -3928,6 +4121,41 @@ Options
 .TP
 .B \-\-all
 Include prepopulated engines that are not active. By default only engines with \fIprepopulate_id = 0\fP (user\-created) or an active status are shown.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-j, \-\-json
+Output JSON.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-P, \-\-profile <profile_name>
+Profile directory name, display name, account name, or email.
+.INDENT 7.0
+.TP
+.B Default
+\fB\(aqDefault\(aq\fP
+.UNINDENT
+.UNINDENT
+.SS list\-session\-storage
+.sp
+Dump a profile\(aqs Session Storage.
+.sp
+Usage
+.INDENT 0.0
+.INDENT 3.5
+.sp
+.EX
+chrome\-dump list\-session\-storage [OPTIONS]
+.EE
+.UNINDENT
+.UNINDENT
+.sp
+Options
+.INDENT 0.0
+.TP
+.B \-o, \-\-origin <origin>
+Only show items whose storage key includes this text.
 .UNINDENT
 .INDENT 0.0
 .TP
