@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 import getpass
 import os
 import re
-import shutil
 import webbrowser
 
 from bascom import setup_logging
@@ -48,7 +47,7 @@ from deltona.gmail import (
     GmailError,
     authorize,
 )
-from deltona.services import KEYRING_CREDENTIAL_NAME
+from deltona.services import KEYRING_CREDENTIAL_NAME, service_executable
 from deltona.string import pluralize, slugify
 
 if TYPE_CHECKING:
@@ -229,7 +228,7 @@ def _daemon_command(program: str, username: str, *, forwarded: Mapping[str, Any]
                     sweep: float) -> list[str]:
     # The console script name rather than whatever argv[0] happened to be, so that the definition
     # does not depend on how the command that wrote it was invoked.
-    command = [shutil.which(program) or program, '--watch', '-u', username, '--sweep', str(sweep)]
+    command = [service_executable(program), '--watch', '-u', username, '--sweep', str(sweep)]
     # A match statement reads better here, but yapf and Ruff disagree about the spacing of the
     # `False | None` pattern, so one of them rejects whatever the other writes.
     for flag, value in sorted(forwarded.items()):

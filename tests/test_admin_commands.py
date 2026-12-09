@@ -719,7 +719,7 @@ def test_smv_main_explicit_j_beats_o_proxyjump(mocker: MockerFixture, runner: Cl
 
 def test_rclone_bisyncd_main_generate_service(mocker: MockerFixture, runner: CliRunner,
                                               tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
+    mocker.patch('deltona.services.shutil.which', return_value='/usr/bin/rclone-bisyncd')
     mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
     mock_watch = mocker.patch('deltona.commands.admin.watch_and_sync')
     local = tmp_path / 'not-yet'
@@ -739,7 +739,7 @@ def test_rclone_bisyncd_main_generate_service(mocker: MockerFixture, runner: Cli
 
 def test_rclone_bisyncd_main_install_service(mocker: MockerFixture, runner: CliRunner,
                                              tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-bisyncd')
+    mocker.patch('deltona.services.shutil.which', return_value='/usr/bin/rclone-bisyncd')
     mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
     mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
     mock_install = mocker.patch('deltona.commands.service_flags.install_service',
@@ -781,7 +781,7 @@ def test_rclone_bisyncd_main_install_service_remote(mocker: MockerFixture, runne
 
 def test_rclone_bisyncd_main_install_service_no_enable(mocker: MockerFixture, runner: CliRunner,
                                                        tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value=None)
+    mocker.patch('deltona.services.shutil.which', return_value=None)
     mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
     mock_install = mocker.patch('deltona.commands.service_flags.install_service',
                                 return_value=tmp_path / 'x.service')
@@ -1139,7 +1139,7 @@ def test_rclone_download_main_errors(mocker: MockerFixture, runner: CliRunner, t
 
 def test_rclone_download_main_generate_service(mocker: MockerFixture, runner: CliRunner,
                                                tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value='/usr/bin/rclone-download')
+    mocker.patch('deltona.services.shutil.which', return_value='/usr/bin/rclone-download')
     mock_download = mocker.patch('deltona.commands.admin.download')
     config = tmp_path / 'conf' / 'rclone.conf'
     local = tmp_path / 'd'
@@ -1203,7 +1203,7 @@ def test_rclone_download_main_install_service_encrypted_config(mocker: MockerFix
 def test_rclone_download_main_install_service_default_config(mocker: MockerFixture,
                                                              runner: CliRunner,
                                                              tmp_path: Path) -> None:
-    mocker.patch('deltona.commands.admin.shutil.which', return_value=None)
+    mocker.patch('deltona.services.shutil.which', return_value=None)
     mocker.patch('deltona.commands.admin.rclone_config_path', return_value=tmp_path / 'none.conf')
     mock_encrypt = mocker.patch('deltona.commands.service_flags.encrypt_credential')
     mock_install = mocker.patch('deltona.commands.service_flags.install_service',

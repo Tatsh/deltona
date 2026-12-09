@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess as sp
 import sys
 
@@ -64,7 +63,7 @@ from deltona.rclone import (
     use_keyring_config_password,
     watch_and_sync,
 )
-from deltona.services import KEYRING_CREDENTIAL_NAME
+from deltona.services import KEYRING_CREDENTIAL_NAME, service_executable
 from deltona.string import slugify
 from deltona.system import (
     MultipleKeySlots,
@@ -553,7 +552,7 @@ def _bisync_service(ctx: click.Context, settings: ServiceSettings) -> ServicePla
     remote = params['remote'] or default_remote(local, params['remote_name'])
     config = _rclone_config(params, settings)
     command = [
-        shutil.which('rclone-bisyncd') or 'rclone-bisyncd',
+        service_executable('rclone-bisyncd'),
         str(local), remote, '--dedupe-interval',
         str(params['dedupe_interval']), '--dedupe-mode', params['dedupe_mode'], '--idle',
         str(params['idle']), '--max-syncs-per-minute',
@@ -591,7 +590,7 @@ def _download_service(ctx: click.Context, settings: ServiceSettings) -> ServiceP
     local: Path = params['local'].resolve()
     config = _rclone_config(params, settings)
     name = settings.name or f'rclone-download-{slugify(local.name)}'
-    command = [shutil.which('rclone-download') or 'rclone-download', params['remote'], str(local)]
+    command = [service_executable('rclone-download'), params['remote'], str(local)]
     if config:
         command += ['--rclone-config', str(config)]
     for arg in params['rclone_args']:

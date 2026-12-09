@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 import logging
+import os
 import plistlib
 import subprocess as sp
 
@@ -19,6 +20,7 @@ from deltona.services import (
     generate_timer,
     install_service,
     launchd_label,
+    service_executable,
     service_path,
     timer_path,
     uninstall_service,
@@ -454,3 +456,46 @@ def test_encrypt_credential_warns_without_the_backend(mocker: MockerFixture, tmp
     assert ('systemd-creds-keyring is not installed' in caplog.text) is warned
     if name == 'keyring':
         mock_entry_points.assert_called_once_with(group='keyring.backends', name='systemd-creds')
+
+
+def test_service_executable_not_on_path(mocker: MockerFixture) -> None:
+    mocker.patch('deltona.services.shutil.which', return_value=None)
+    assert service_executable('prog') == 'prog'
+
+
+@pytest.mark.parametrize(('prefix', 'found'), [('/usr', '/usr/bin/prog'),
+                                               ('/venv', '/usr/bin/prog')])
+def test_service_executable_outside_virtual_environment(mocker: MockerFixture,
+                                                        monkeypatch: pytest.MonkeyPatch,
+                                                        prefix: str, found: str) -> None:
+    monkeypatch.setattr('sys.base_prefix', '/usr')
+    monkeypatch.setattr('sys.prefix', prefix)
+    mock_which = mocker.patch('deltona.services.shutil.which', return_value=found)
+    assert service_executable('prog') == found
+    mock_which.assert_called_once_with('prog')
+
+
+def test_service_executable_prefers_copy_outside_virtual_environment(
+        mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr('sys.base_prefix', '/usr')
+    monkeypatch.setattr('sys.prefix', '/venv')
+    monkeypatch.setenv('PATH', os.pathsep.join(('/venv/bin', '/usr/bin')))
+    mock_which = mocker.patch('deltona.services.shutil.which',
+                              side_effect=['/venv/bin/prog', '/usr/bin/prog'])
+    with caplog.at_level(logging.WARNING, logger='deltona.services'):
+        assert service_executable('prog') == '/usr/bin/prog'
+    assert mock_which.call_args.kwargs == {'path': '/usr/bin'}
+    assert not caplog.text
+
+
+def test_service_executable_warns_when_only_in_virtual_environment(
+        mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr('sys.base_prefix', '/usr')
+    monkeypatch.setattr('sys.prefix', '/venv')
+    monkeypatch.setenv('PATH', '/venv/bin')
+    mocker.patch('deltona.services.shutil.which', side_effect=['/venv/bin/prog', None])
+    with caplog.at_level(logging.WARNING, logger='deltona.services'):
+        assert service_executable('prog') == '/venv/bin/prog'
+    assert 'from a virtual environment' in caplog.text

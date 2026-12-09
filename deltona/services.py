@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 __all__ = ('DEFAULT_DESCRIPTION', 'KEYRING_BACKEND', 'KEYRING_CREDENTIAL_NAME',
            'LAUNCHD_LABEL_PREFIX', 'SYSTEMD_HARDENING', 'ServiceKind', 'credential_path',
            'default_service_kind', 'disable_service', 'enable_service', 'encrypt_credential',
-           'generate_service', 'generate_timer', 'install_service', 'launchd_label', 'service_path',
-           'timer_path', 'uninstall_service')
+           'generate_service', 'generate_timer', 'install_service', 'launchd_label',
+           'service_executable', 'service_path', 'timer_path', 'uninstall_service')
 
 ServiceKind: TypeAlias = Literal['launchd', 'systemd-system', 'systemd-user']
 """
@@ -108,6 +108,39 @@ def launchd_label(name: str) -> str:
         The name under :py:data:`LAUNCHD_LABEL_PREFIX`, unchanged if it is already there.
     """
     return name if name.startswith(LAUNCHD_LABEL_PREFIX) else f'{LAUNCHD_LABEL_PREFIX}{name}'
+
+
+def service_executable(program: str) -> str:
+    """
+    Get the path a service definition should use to run a program.
+
+    A copy inside the virtual environment running this command is only used when no other copy is
+    on ``PATH``, because the service stops working when the environment is rebuilt or removed.
+
+    Parameters
+    ----------
+    program : str
+        Name of the program.
+
+    Returns
+    -------
+    str
+        The full path of the program, or ``program`` if it is not on ``PATH``.
+    """
+    if not (found := shutil.which(program)):
+        return program
+    if sys.prefix == sys.base_prefix or not Path(found).is_relative_to(sys.prefix):
+        return found
+    if outside := shutil.which(program,
+                               path=os.pathsep.join(
+                                   directory
+                                   for directory in os.environ.get('PATH', '').split(os.pathsep)
+                                   if not Path(directory).is_relative_to(sys.prefix))):
+        return outside
+    log.warning(
+        'Using `%s` from a virtual environment. The service stops working if the environment is '
+        'rebuilt or removed.', found)
+    return found
 
 
 def service_path(kind: ServiceKind, name: str) -> Path:

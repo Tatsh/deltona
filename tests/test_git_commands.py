@@ -642,7 +642,7 @@ def test_retry_gh_jobs_main_passes_since_through(mocker: MockerFixture, runner: 
                           (merge_pre_commit_ci_prs_main, 'merge-pre-commit-prs')])
 def test_merge_prs_main_generate_service(mocker: MockerFixture, runner: CliRunner,
                                          command: click.Command, program: str) -> None:
-    mocker.patch('deltona.commands.git.shutil.which', return_value=None)
+    mocker.patch('deltona.services.shutil.which', return_value=None)
     mock_get = mocker.patch('keyring.get_password')
     mock_merge = mocker.patch('deltona.commands.git.anyio.run')
 
