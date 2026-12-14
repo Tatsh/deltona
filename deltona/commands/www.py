@@ -59,7 +59,7 @@ def chrome_bisect_flags_main(local_state_path: Path,
     Determine which flag is causing an issue in Chrome or any Chromium-based browser.
 
     Only supports removing flags (setting back to default) and not setting them to 'safe' values.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     flags_min_len = 2
 
     def start_test(flags: Sequence[str], local_state: ChromeLocalState) -> tuple[bool, str | None]:

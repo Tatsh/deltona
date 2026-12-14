@@ -1,4 +1,4 @@
-# ruff:file-ignore[boolean-type-hint-positional-argument]
+# ruff:file-ignore[boolean-annotated-positional-parameter]
 from __future__ import annotations
 
 from typing import Union

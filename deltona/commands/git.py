@@ -82,7 +82,7 @@ def git_checkout_default_branch_main(username: str,
 
     To set a token, ``keyring set tmu-github-api "${USER}"``. The token must have
     access to the public_repo or repo scope.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     import keyring  # ruff:ignore[import-outside-top-level]
 
     setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})
@@ -122,7 +122,7 @@ def git_rebase_default_branch_main(username: str,
 
     To set a token, ``keyring set tmu-github-api "${USER}"``. The token must have
     access to the public_repo or repo scope.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     import keyring  # ruff:ignore[import-outside-top-level]
 
     setup_logging(debug=debug, loggers={'deltona': {}, 'gidgethub': {}, 'keyring': {}})
@@ -191,7 +191,7 @@ def _gmail_setup_help(command: str, email: str) -> str:
 
 
 def _authorize_gmail(ctx: click.Context, _param: click.Parameter,
-                     value: bool) -> None:  # ruff: ignore[boolean-type-hint-positional-argument]
+                     value: bool) -> None:  # ruff: ignore[boolean-annotated-positional-parameter]
     import keyring  # ruff:ignore[import-outside-top-level]
 
     if not value or ctx.resilient_parsing:
@@ -411,7 +411,7 @@ def merge_dependabot_prs_main(
         max_concurrent_http_requests: int = 3,
         email: str | None = None,
         # Consumed by the --authorize-gmail callback.
-        client_secret: Path | None = None,  # ruff:ignore[unused-function-argument]
+        client_secret: Path | None = None,  # ruff:ignore[unused-function-parameter]
         sweep: float = DEFAULT_SWEEP_SECONDS,
         *,
         archive_email: bool = False,
@@ -467,7 +467,7 @@ def merge_pre_commit_ci_prs_main(
         max_concurrent_http_requests: int = 3,
         email: str | None = None,
         # Consumed by the --authorize-gmail callback.
-        client_secret: Path | None = None,  # ruff:ignore[unused-function-argument]
+        client_secret: Path | None = None,  # ruff:ignore[unused-function-parameter]
         sweep: float = DEFAULT_SWEEP_SECONDS,
         *,
         archive_email: bool = False,
@@ -558,7 +558,7 @@ def retry_gh_jobs_main(username: str,
     Dependabot is left alone.
 
     Matching runs are started again unless --dry-run is passed.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     import keyring  # ruff:ignore[import-outside-top-level]
 
     setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})

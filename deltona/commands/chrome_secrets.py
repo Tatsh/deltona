@@ -212,7 +212,7 @@ def list_payments(user_data: ChromeUserData,
                   account: bool = False,
                   as_json: bool = False,
                   show_numbers: bool = False) -> None:
-    """List saved payment methods: cards, IBANs, bank accounts, loyalty cards, and offers."""  # ruff:ignore[docstring-missing-exception]
+    """List saved payment methods: cards, IBANs, bank accounts, loyalty cards, and offers."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     path = _resolve_database(profile, 'Account Web Data' if account else 'Web Data')
     crypt = _make_crypt(user_data)
