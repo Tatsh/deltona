@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 @click.command(context_settings=CONTEXT_SETTINGS)
 @click.argument('file', type=click.File('r'), default=sys.stdin)
 def is_ascii_main(file: TextIO) -> None:
-    """Check if a file is ASCII."""  # ruff:ignore[docstring-missing-exception]
+    """Check if a file is ASCII."""  # ruff:ignore[undocumented-raised-exception]
     if not is_ascii(file.read()):
         raise click.exceptions.Exit(1)
 
@@ -111,7 +111,7 @@ def pl2json_main(file: BytesIO) -> None:
 
     This command does not do any type conversions. This means files containing <data> objects will
     not work.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     try:
         click.echo(json.dumps(plistlib.load(file), sort_keys=True, allow_nan=False, indent=2))
     except TypeError as e:
@@ -128,7 +128,7 @@ def is_bin_main(file: BytesIO) -> None:
     For this utility, 0 byte files do not count as binary.
 
     Exit code 0 means the file probably contains binary content.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     file.seek(0, io.SEEK_END)
     if file.tell() == 0:
         click.echo('File is empty. Not counting as binary.', err=True)
@@ -172,7 +172,7 @@ def title_fixer_main(titles: tuple[str, ...],
                      arabic: bool = False,
                      no_names: bool = False,
                      ampersands: bool = False) -> None:
-    """Fix titles."""  # ruff:ignore[docstring-missing-exception]
+    """Fix titles."""  # ruff:ignore[undocumented-raised-exception]
     modes = (*((naming.Mode.Arabic,) if arabic else
                ()), *((naming.Mode.Chinese,) if chinese else
                       ()), *((naming.Mode.English,) if not no_english else

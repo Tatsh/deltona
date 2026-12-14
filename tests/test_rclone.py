@@ -425,7 +425,7 @@ def test_access_token_none_stored(mocker: MockerFixture) -> None:
 @pytest.mark.parametrize(('type_', 'expected'), [('drive', True), ('s3', False)])
 def test_is_drive_remote(
         mocker: MockerFixture, type_: str,
-        expected: bool) -> None:  # ruff:ignore[boolean-type-hint-positional-argument]
+        expected: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]
     _mock_config_dump(mocker, type=type_)
     assert is_drive_remote('gdrive:D') is expected
 

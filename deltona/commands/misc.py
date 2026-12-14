@@ -116,7 +116,7 @@ def burnrariso_main(rar_filename: Path,
                     debug: bool = False,
                     no_crc_check: bool = False,
                     test_extraction: bool = False) -> None:
-    """Burns an ISO found in a RAR file via piping."""  # ruff:ignore[docstring-missing-exception]
+    """Burns an ISO found in a RAR file via piping."""  # ruff:ignore[undocumented-raised-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     rar_path = Path(rar_filename)
     unrar = UnRAR(unrar_path)

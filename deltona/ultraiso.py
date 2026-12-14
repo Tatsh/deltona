@@ -45,12 +45,12 @@ class InsufficientArguments(Exception):
         super().__init__('Insufficient amount of arguments.')
 
 
-def run_ultraiso(  # ruff:ignore[too-many-arguments]
+def run_ultraiso(  # ruff:ignore[too-many-parameters]
         *,
         add_dirs: Iterable[StrPathMustExist] | None = None,
         add_files: Iterable[StrPathMustExist] | None = None,
         cmd: StrPathMustExist | None = None,
-        input: StrPathMustExist | None = None,  # ruff:ignore[builtin-argument-shadowing]
+        input: StrPathMustExist | None = None,  # ruff:ignore[builtin-parameter-shadowing]
         output: StrPath | None = None,
         appid: str | None = None,
         preparer: str | None = None,
@@ -189,7 +189,7 @@ def run_ultraiso(  # ruff:ignore[too-many-arguments]
         If not enough arguments are passed.
     FileNotFoundError
         If the UltraISO executable cannot be found.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     if (actual_exe_path := get_ultraiso_path(prefix)) is None:
         raise FileNotFoundError
     env = {}

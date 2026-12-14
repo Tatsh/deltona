@@ -123,7 +123,7 @@ def inhibit_notifications_main(sleep_time: int = 0, *, debug: bool = False) -> N
 @click.option('--mpv-command', default='mpv', help='mpv command including arguments.')
 @click.argument('files', type=click.Path(path_type=Path), nargs=-1)
 def umpv_main(files: Sequence[Path], mpv_command: str = 'mpv', *, debug: bool = False) -> None:
-    """Run a single instance of mpv."""  # ruff:ignore[docstring-missing-exception]
+    """Run a single instance of mpv."""  # ruff:ignore[undocumented-raised-exception]
     from platformdirs import user_state_path  # ruff:ignore[import-outside-top-level]
 
     setup_logging(debug=debug, loggers={'deltona': {}})
@@ -189,7 +189,7 @@ def connect_g603_main(device_name: str = 'hci0', *, debug: bool = False) -> None
 
     This is useful for connecting the mouse back when it randomly decides not to re-pair, and you
     have no other mouse but you can get to your terminal.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     if not IS_LINUX:
         click.echo('Only Linux is supported.', err=True)
         raise click.Abort

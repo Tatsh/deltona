@@ -45,7 +45,7 @@ def wineshell_main(prefix_name: str, *, debug: bool = False) -> None:
     Start a new shell with WINEPREFIX set up.
 
     For Bash and similar shells only.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     import pexpect  # ruff:ignore[import-outside-top-level]
 
     setup_logging(debug=debug, loggers={'deltona': {}, 'pexpect': {}})
@@ -97,7 +97,7 @@ def winegoginstall_main(args: Sequence[str],
     .. code-block:: text
 
        /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NOCANCEL /NORESTART /SILENT
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     if 'DISPLAY' not in os.environ or 'XAUTHORITY' not in os.environ:  # pragma: no cover
         log.warning(

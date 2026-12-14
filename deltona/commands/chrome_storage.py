@@ -53,7 +53,7 @@ def list_local_storage(user_data: ChromeUserData,
                        *,
                        as_json: bool = False,
                        metadata: bool = False) -> None:
-    """Dump a profile's Local Storage."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's Local Storage."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = list(
@@ -77,7 +77,7 @@ def list_session_storage(user_data: ChromeUserData,
                          origin: str | None = None,
                          *,
                          as_json: bool = False) -> None:
-    """Dump a profile's Session Storage."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's Session Storage."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = read_session_storage(profile.path)
@@ -172,7 +172,7 @@ def dump_leveldb(user_data: ChromeUserData,
 
     DATABASE is a directory relative to the profile, such as `Local Storage/leveldb`, or an
     absolute path.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     path = database if database.is_absolute() else resolve_profile(user_data,
                                                                    profile_name).path / database
     prefix = key_prefix.encode() if key_prefix else b''

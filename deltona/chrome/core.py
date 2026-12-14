@@ -847,7 +847,7 @@ def _secret_service_password(keyring_name: str) -> list[bytes]:
     try:
         with closing(secretstorage.dbus_init()) as connection:
             return _search_secret_service(connection, application)
-    except Exception as e:  # ruff: ignore[blind-except]
+    except Exception as e:  # ruff: ignore[catch-exception-or-base-exception]
         log.debug('Secret Service lookup failed: %s: %s', type(e).__name__, e)
     return []
 

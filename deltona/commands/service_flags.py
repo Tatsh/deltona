@@ -198,7 +198,7 @@ def _run(action: Literal['generate', 'install', 'uninstall'], ctx: click.Context
 def _action(action: Literal['generate', 'install', 'uninstall'],
             build: Callable[[click.Context, ServiceSettings], ServicePlan]) -> Callable[..., None]:
     def callback(ctx: click.Context, _param: click.Parameter,
-                 value: bool) -> None:  # ruff: ignore[boolean-type-hint-positional-argument]
+                 value: bool) -> None:  # ruff: ignore[boolean-annotated-positional-parameter]
         if not value or ctx.resilient_parsing:
             return
         setup_logging(debug=ctx.params.get('debug', False), loggers={'deltona': {}})
