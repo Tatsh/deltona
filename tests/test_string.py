@@ -164,7 +164,7 @@ def test_unix_path_to_wine_path_with_forward_slashes(tmp_path: Path) -> None:
     ])
 def test_is_url_various_cases(
         input_str: str,
-        expected: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]
+        expected: bool) -> None:  # ruff:ignore[boolean-type-hint-positional-argument]
     assert string.is_url(input_str) is expected
 
 
@@ -204,7 +204,7 @@ def test_slugify_various_cases(input_str: str, expected: str) -> None:
     ])
 def test_is_roman_numeral_various_cases(
         input_str: str,
-        expected: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]
+        expected: bool) -> None:  # ruff:ignore[boolean-type-hint-positional-argument]
     assert string.is_roman_numeral(input_str) is expected
 
 

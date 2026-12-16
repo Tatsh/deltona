@@ -114,7 +114,7 @@ def list_cache(user_data: ChromeUserData,
                sort: SortField = 'modified',
                *,
                as_json: bool = False) -> None:
-    """List entries of a profile's HTTP, code, or image cache."""  # ruff:ignore[undocumented-raised-exception]
+    """List entries of a profile's HTTP, code, or image cache."""  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     if not profile.cache_path.is_dir():
         click.echo(f"'{profile.cache_path}' does not exist.", err=True)
@@ -248,7 +248,7 @@ def list_sessions(user_data: ChromeUserData,
 
     Only the SNSS record framing is decoded; individual command payloads are not, and URLs are
     recovered on a best-effort basis by scanning payload bytes for `http://` or `https://` runs.
-    """  # ruff:ignore[undocumented-raised-exception]
+    """  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     sessions_path = profile.path / 'Sessions'
     if not sessions_path.is_dir():

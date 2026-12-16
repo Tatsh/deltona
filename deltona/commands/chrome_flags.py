@@ -69,7 +69,7 @@ def list_flags(user_data: ChromeUserData,
 
     A binary supplies no owners or expiry milestones, so those are filled in from
     `flag-metadata.json` unless `--offline` was given.
-    """  # ruff:ignore[undocumented-raised-exception]
+    """  # ruff:ignore[docstring-missing-exception]
     version = version_override or installed_version(user_data.config_path)
     if not version:
         click.echo(f"No 'Last Version' in '{user_data.config_path}'. Pass --version.", err=True)

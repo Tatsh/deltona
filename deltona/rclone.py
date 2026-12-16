@@ -668,7 +668,7 @@ def access_token(remote: str, margin: float = DEFAULT_TOKEN_MARGIN_SECONDS) -> s
     ------
     InvalidCredentials
         If rclone holds no token for the remote, or refreshing it is refused.
-    """  # ruff: ignore[extraneous-docstring-exception]
+    """  # ruff: ignore[docstring-extraneous-exception]
     config = _remote_config(remote)
     token = _stored_token(config, remote)
     expiry = _expiry(token)
@@ -775,7 +775,7 @@ def recent_changes(remote: str = DEFAULT_REMOTE_NAME,
     ------
     InvalidCredentials
         If rclone holds no token for the remote, or Google Drive refuses the one it is sent.
-    """  # ruff: ignore[extraneous-docstring-exception]
+    """  # ruff: ignore[docstring-extraneous-exception]
     since = since or (datetime.now(UTC) - timedelta(seconds=DEFAULT_CHANGES_SINCE_SECONDS))
     query = [f"modifiedTime > '{_rfc3339(since)}'"]
     if until is not None:
@@ -903,7 +903,7 @@ class DriveChanges:
         ------
         InvalidCredentials
             If rclone holds no token for the remote, or Google Drive refuses the one it holds.
-        """  # ruff: ignore[extraneous-docstring-exception]
+        """  # ruff: ignore[docstring-extraneous-exception]
         self._authorise()
         with niquests.Session() as session:
             if self._page_token is None:

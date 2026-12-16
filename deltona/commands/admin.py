@@ -179,7 +179,7 @@ def list_luks_dead_disks_main() -> None:
     when the mapping is still open. A volume with an open but unbacked mapping works until the next
     reboot. After a reboot, the volume cannot be opened again. Otherwise the state is 'missing'.
     Exits with status 1 when any entry is listed. Requires root privileges.
-    """  # ruff: ignore[undocumented-raised-exception]
+    """  # ruff: ignore[docstring-missing-exception]
     if os.geteuid() != 0:
         # Without root, blkid cannot open the disks and every entry would be listed.
         click.echo('Root privileges are required.', err=True)
@@ -721,7 +721,7 @@ def rclone_bisyncd_main(local: Path,
     rclone and username config. A systemd service reads the password from an encrypted credential
     that --install-service fills from the keyring, and needs systemd-creds-keyring installed
     beside deltona.
-    """  # ruff: ignore[undocumented-raised-exception]
+    """  # ruff: ignore[docstring-missing-exception]
     if not local.is_dir():
         msg = f'Directory {local} does not exist.'
         raise click.BadParameter(msg, param_hint='LOCAL')
@@ -784,7 +784,7 @@ def rclone_download_main(
         remote: str,
         local: Path,
         rclone_args: Sequence[str] = (),
-        interval: float = 3600.0,  # ruff: ignore[unused-function-parameter]
+        interval: float = 3600.0,  # ruff: ignore[unused-function-argument]
         rclone_config: Path | None = None,
         *,
         debug: bool = False) -> None:
@@ -794,7 +794,7 @@ def rclone_download_main(
     An encrypted rclone configuration is unlocked with the password in the keyring under service
     rclone and username config. A systemd service runs on a timer every --interval seconds and
     reads the password from an encrypted credential that --install-service fills from the keyring.
-    """  # ruff: ignore[undocumented-raised-exception]
+    """  # ruff: ignore[docstring-missing-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     if rclone_config:
         os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())
@@ -913,7 +913,7 @@ def rclone_drive_changes_main(remote: str | None = None,
 
     Deletions are not reported. Google serves those only through the feed rclone-bisyncd watches,
     which starts at the moment it is opened and cannot be asked about a time already past.
-    """  # ruff: ignore[undocumented-raised-exception]
+    """  # ruff: ignore[docstring-missing-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     if rclone_config:
         os.environ[RCLONE_CONFIG_ENV] = str(rclone_config.resolve())

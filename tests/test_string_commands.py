@@ -213,7 +213,7 @@ def test_cssq_prints_json_lines(runner: CliRunner, mocker: MockerFixture, tmp_pa
     mocker.patch('deltona.commands.string.cssq', return_value=['A', 'B'])
     mock_json = mocker.patch(
         'deltona.commands.string.json.dumps',
-        side_effect=lambda x, *a, **kw: f'"{x}"'  # ruff:ignore[unused-lambda-parameter]
+        side_effect=lambda x, *a, **kw: f'"{x}"'  # ruff:ignore[unused-lambda-argument]
     )
     result = runner.invoke(cssq_main, ['-j', '-s', '-t', 'div', str(input_file)])
     assert result.exit_code == 0

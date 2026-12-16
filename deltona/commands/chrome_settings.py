@@ -44,7 +44,7 @@ def list_extensions(user_data: ChromeUserData,
                     *,
                     as_json: bool = False,
                     enabled_filter: bool | None = None) -> None:
-    """Dump every extension installed in a profile."""  # ruff:ignore[undocumented-raised-exception]
+    """Dump every extension installed in a profile."""  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = read_extensions(profile.path)
@@ -89,7 +89,7 @@ def list_permissions(user_data: ChromeUserData,
                      *,
                      as_json: bool = False,
                      defaults: bool = False) -> None:
-    """Dump a profile's per-site content setting exceptions."""  # ruff:ignore[undocumented-raised-exception]
+    """Dump a profile's per-site content setting exceptions."""  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = (read_default_content_settings(profile.path)
@@ -136,7 +136,7 @@ def list_search_engines(user_data: ChromeUserData,
                         *,
                         all_: bool = False,
                         as_json: bool = False) -> None:
-    """Dump a profile's search engines."""  # ruff:ignore[undocumented-raised-exception]
+    """Dump a profile's search engines."""  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = read_search_engines(profile.path)
@@ -174,7 +174,7 @@ def list_web_apps(user_data: ChromeUserData,
                   app_id: str | None = None,
                   *,
                   as_json: bool = False) -> None:
-    """Dump a profile's installed web apps."""  # ruff:ignore[undocumented-raised-exception]
+    """Dump a profile's installed web apps."""  # ruff:ignore[docstring-missing-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         records = read_web_apps(profile.path)

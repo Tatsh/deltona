@@ -610,7 +610,7 @@ def live_luks_uuids() -> frozenset[str]:
         If ``blkid`` is not installed.
     subprocess.CalledProcessError
         If ``blkid`` fails.
-    """  # ruff: ignore[extraneous-docstring-exception]
+    """  # ruff: ignore[docstring-extraneous-exception]
     command = ('blkid', '-c', '/dev/null', '-o', 'value', '-s', 'UUID', '-t', 'TYPE=crypto_LUKS')
     result = sp.run(command, capture_output=True, check=False, text=True)
     # blkid exits with 2 when no device matches.
@@ -642,7 +642,7 @@ def dead_luks_entries(crypttab: Path = _CRYPTTAB_PATH,
         If ``crypttab`` does not exist or ``blkid`` is not installed.
     subprocess.CalledProcessError
         If ``blkid`` fails.
-    """  # ruff: ignore[extraneous-docstring-exception]
+    """  # ruff: ignore[docstring-extraneous-exception]
     lines = crypttab.read_text(encoding='utf-8').splitlines()
     live = live_luks_uuids()
     for line in lines:
