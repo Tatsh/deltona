@@ -296,12 +296,23 @@ def supported_audio_input_formats_main(device: str, *, debug: bool = False) -> N
 
 @click.command(context_settings=CONTEXT_SETTINGS)
 @click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
+@click.option('-f',
+              '--force',
+              is_flag=True,
+              help='Replace an embedded info.json and delete the info.json file.')
 @click.argument('filename', type=click.Path(exists=True, dir_okay=False, path_type=Path), nargs=-1)
-def add_info_json_main(filename: Sequence[Path], *, debug: bool = False) -> None:
-    """Embed info.json in a media file."""
+def add_info_json_main(filename: Sequence[Path],
+                       *,
+                       debug: bool = False,
+                       force: bool = False) -> None:
+    """
+    Embed info.json in a media file.
+
+    A file that already has an embedded info.json is skipped and its info.json file is kept.
+    """
     setup_logging(debug=debug, loggers={'deltona': {}})
     for f in filename:
-        add_info_json_to_media_file(f, debug=debug)
+        add_info_json_to_media_file(f, debug=debug, force=force)
 
 
 @click.command(context_settings=CONTEXT_SETTINGS)

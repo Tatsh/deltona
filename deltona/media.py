@@ -29,10 +29,11 @@ if TYPE_CHECKING:
 
 __all__ = ('CDDBQueryResult', 'add_info_json_to_media_file', 'archive_dashcam_footage',
            'cddb_query', 'create_static_text_video', 'ffprobe', 'get_info_json', 'group_pairs',
-           'hlg_to_sdr', 'is_audio_input_format_supported', 'pair_redtiger_dashcam_files',
-           'parse_timestamp', 'supported_audio_input_formats')
+           'has_info_json', 'hlg_to_sdr', 'is_audio_input_format_supported',
+           'pair_redtiger_dashcam_files', 'parse_timestamp', 'supported_audio_input_formats')
 
 log = logging.getLogger(__name__)
+_INFO_JSON = 'info.json'
 
 _DEFAULT_FORMATS = ('f32be', 'f32le', 'f64be', 'f64le', 's8', 's16be', 's16le', 's24be', 's24le',
                     's32be', 's32le', 'u8', 'u16be', 'u16le', 'u24be', 'u24le', 'u32be', 'u32le')
@@ -127,11 +128,14 @@ def is_audio_input_format_supported(
 def add_info_json_to_media_file(path: StrPath,
                                 info_json: StrPath | None = None,
                                 *,
-                                debug: bool = False) -> None:
+                                debug: bool = False,
+                                force: bool = False) -> None:
     """
     Add yt-dlp ``info.json`` file to media file at ``path``.
 
-    On successful completion, the ``info.json`` file will be deleted.
+    On successful completion, the ``info.json`` file will be deleted. A media file that already has
+    an embedded ``info.json`` is skipped and the ``info.json`` file is kept, unless ``force`` is
+    ``True``.
 
     This function remains until yt-dlp embeds ``info.json`` in all formats it supports where
     possible.
@@ -139,6 +143,7 @@ def add_info_json_to_media_file(path: StrPath,
     This function requires the following:
 
     - For FLAC, MP3, and Opus: `ffmpeg <https://ffmpeg.org/>`_.
+    - For MKV: `MKVToolNix <https://mkvtoolnix.download/>`_.
     - For MP4: `gpac <https://gpac.io/>`_.
 
     Parameters
@@ -150,9 +155,12 @@ def add_info_json_to_media_file(path: StrPath,
         is used.
     debug : bool
         If ``True``, show ffmpeg/mkvpropedit output.
+    force : bool
+        Replace an embedded ``info.json``.
     """
     path = Path(path)
     json_path = Path(info_json) if info_json else path.with_suffix('.info.json')
+    replace = False
 
     def set_date() -> None:
         with json_path.open() as fp:
@@ -173,18 +181,11 @@ def add_info_json_to_media_file(path: StrPath,
         utime(path, times=(seconds, seconds))
 
     def mkvpropedit_add_json() -> None:
-        if any(
-                re.match((r"^Attachment ID \d+: type 'application/json', size \d+ bytes, "
-                          r"file name 'info.json'"), line)
-                for line in sp.run(('mkvmerge', '--identify', str(path)),
-                                   capture_output=True,
-                                   check=True,
-                                   text=True).stdout.splitlines()):
-            log.warning('Attachment named info.json already exists. Not modifying file.')
-            return
         log.debug('Attaching info.json to MKV.')
-        sp.run(('mkvpropedit', str(path), '--attachment-name', 'info.json', '--add-attachment',
-                str(json_path)),
+        sp.run(('mkvpropedit', str(path),
+                *(('--delete-attachment', f'name:{_INFO_JSON}') if replace else
+                  ()), '--attachment-name', _INFO_JSON, '--attachment-mime-type',
+                'application/json', '--add-attachment', str(json_path)),
                check=True,
                capture_output=not debug)
         set_date()
@@ -200,10 +201,15 @@ def add_info_json_to_media_file(path: StrPath,
                     '-f', 'ffmetadata', f'{ffm.name}'),
                    check=True,
                    capture_output=True)
-            lines = Path(ffm.name).read_text(encoding='utf-8').splitlines(keepends=True)
             escaped = re.sub(r'([=;#\\\n])', r'\\\1', json_path.read_text())
             is_mp3 = path.suffix == '.mp3'
             key = r'TXXX=info_json\=' if is_mp3 else 'info_json='
+            # A second key would replace the new value.
+            lines = [
+                line
+                for line in Path(ffm.name).read_text(encoding='utf-8').splitlines(keepends=True)
+                if not line.startswith(key)
+            ]
             lines.insert(1, f'{key}{escaped}\n')
             with tempfile.NamedTemporaryFile(suffix='.ffmetadata',
                                              encoding='utf-8',
@@ -238,6 +244,11 @@ def add_info_json_to_media_file(path: StrPath,
     if not json_path.exists():
         log.warning('JSON path not found.')
         return
+    if has_info_json(path):
+        if not force:
+            log.info('Skipping `%s`. It already has an embedded info.json.', path)
+            return
+        replace = True
     match path.suffix.lower()[1:]:
         case 'flac' | 'mp3' | 'opus':
             flac_mp3_add_json()
@@ -295,6 +306,8 @@ def get_info_json(path: StrPath, *, raw: bool = False) -> Any:
     ------
     NotImplementedError
         If the file type is not supported.
+    KeyError
+        If the file has no embedded ``info.json``.
     """
     path = Path(path)
     match path.suffix.lower()[1:]:
@@ -306,7 +319,10 @@ def get_info_json(path: StrPath, *, raw: bool = False) -> Any:
                          capture_output=True,
                          text=True).stdout.strip()
         case 'mkv':
-            out = (sp.run(('mkvextract', str(path), 'attachments', '1:/dev/stdout'),
+            attachment_id = _mkv_info_json_attachment_id(path)
+            if attachment_id is None:
+                raise KeyError(_INFO_JSON)
+            out = (sp.run(('mkvextract', str(path), 'attachments', f'{attachment_id}:/dev/stdout'),
                           check=True,
                           capture_output=True,
                           text=True).stdout.strip().splitlines()[1])
@@ -317,6 +333,34 @@ def get_info_json(path: StrPath, *, raw: bool = False) -> Any:
         case _:
             raise NotImplementedError
     return out if raw else json.loads(out)
+
+
+def has_info_json(path: StrPath) -> bool:
+    """
+    Check whether a media file has an embedded ``info.json``.
+
+    Parameters
+    ----------
+    path : StrPath
+        Path to FLAC, MKV, MP3, MP4, or Opus media file.
+
+    Returns
+    -------
+    bool
+        ``True`` if :py:func:`get_info_json` finds an ``info.json`` in the file.
+    """
+    try:
+        return bool(get_info_json(path, raw=True))
+    except (IndexError, KeyError, NotImplementedError, sp.CalledProcessError):
+        return False
+
+
+def _mkv_info_json_attachment_id(path: Path) -> int | None:
+    identity = json.loads(
+        sp.run(('mkvmerge', '-J', str(path)), capture_output=True, check=True, text=True).stdout)
+    return next(
+        (a['id'] for a in identity.get('attachments', []) if a.get('file_name') == _INFO_JSON),
+        None)
 
 
 def create_static_text_video(audio_file: StrPath,

@@ -9,6 +9,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+### Added
+
+- `has_info_json` reports whether a media file has an embedded `info.json`.
+- `mp4json -f/--force` (and `force` in `add_info_json_to_media_file`) replaces an embedded
+  `info.json`.
+
+### Changed
+
+- `mp4json` skips a file that already has an embedded `info.json` in any supported format and keeps
+  its `info.json` file. Previously only MKV files were skipped (and their `info.json` file was
+  deleted), and other formats were embedded again.
+
+### Fixed
+
+- `get_info_json` reads the MKV attachment named `info.json`. It read attachment 1, which is the
+  cover image when yt-dlp embeds a thumbnail.
+
 ## [0.6.1] - 2026-12-03
 
 ### Changed

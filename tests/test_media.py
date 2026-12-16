@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 import subprocess as sp
 
@@ -15,6 +16,7 @@ from deltona.media import (
     get_info_json,
     group_files,
     group_pairs,
+    has_info_json,
     hlg_to_sdr,
     is_audio_input_format_supported,
     pair_redtiger_dashcam_files,
@@ -24,7 +26,6 @@ from deltona.media import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from pytest_mock import MockerFixture
 
@@ -101,12 +102,33 @@ def test_get_info_json_mp4(mocker: MockerFixture) -> None:
 
 
 def test_get_info_json_mkv(mocker: MockerFixture) -> None:
-    fake_proc = mocker.Mock()
-    fake_proc.stdout = 'Attachment: info.json\n{"foo": "bar"}'
-    mocker.patch('deltona.media.sp.run', return_value=fake_proc)
+    identify = mocker.Mock(stdout=('{"attachments": [{"file_name": "cover.jpg", "id": 1}, '
+                                   '{"file_name": "info.json", "id": 2}]}'))
+    extract = mocker.Mock(stdout='Attachment: info.json\n{"foo": "bar"}')
+    mock_run = mocker.patch('deltona.media.sp.run', side_effect=[identify, extract])
     result = get_info_json('test.mkv')
-    assert isinstance(result, dict)
-    assert result['foo'] == 'bar'
+    assert result == {'foo': 'bar'}
+    assert mock_run.call_args_list[1].args[0] == ('mkvextract', 'test.mkv', 'attachments',
+                                                  '2:/dev/stdout')
+
+
+def test_get_info_json_mkv_no_attachment(mocker: MockerFixture) -> None:
+    mocker.patch('deltona.media.sp.run', return_value=mocker.Mock(stdout='{}'))
+    with pytest.raises(KeyError):
+        get_info_json('test.mkv')
+
+
+@pytest.mark.parametrize(('side_effect', 'expected'), [
+    (None, True),
+    (KeyError('info_json'), False),
+    (IndexError, False),
+    (NotImplementedError, False),
+    (sp.CalledProcessError(1, 'MP4Box'), False),
+])
+def test_has_info_json(mocker: MockerFixture, side_effect: BaseException | None, *,
+                       expected: bool) -> None:
+    mocker.patch('deltona.media.get_info_json', return_value='{}', side_effect=side_effect)
+    assert has_info_json('test.mp4') is expected
 
 
 def test_get_info_json_mp3(mocker: MockerFixture) -> None:
@@ -999,6 +1021,7 @@ def test_add_info_json_to_media_file_flac_mp3_opus(mocker: MockerFixture, tmp_pa
     mocker.patch('deltona.media.copyfile')
     mocker.patch('deltona.media.utime')
     mocker.patch('deltona.media.Path.unlink')
+    mocker.patch('deltona.media.has_info_json', return_value=False)
     mocker.patch('deltona.media.Path.exists', return_value=True)
     mocker.patch('deltona.media.Path.open',
                  mocker.mock_open(read_data='{"upload_date": "20220101"}'))
@@ -1015,6 +1038,7 @@ def test_add_info_json_to_media_file_mp4(mocker: MockerFixture, tmp_path: Path) 
     mock_run = mocker.patch('deltona.media.sp.run')
     mocker.patch('deltona.media.utime')
     mocker.patch('deltona.media.Path.unlink')
+    mocker.patch('deltona.media.has_info_json', return_value=False)
     mocker.patch('deltona.media.Path.exists', return_value=True)
     mocker.patch('deltona.media.Path.open',
                  mocker.mock_open(read_data='{"upload_date": "20220101"}'))
@@ -1022,22 +1046,57 @@ def test_add_info_json_to_media_file_mp4(mocker: MockerFixture, tmp_path: Path) 
     assert mock_run.called
 
 
-def test_add_info_json_to_media_file_mkv_ignores_existing(mocker: MockerFixture,
-                                                          tmp_path: Path) -> None:
-    media_file = tmp_path / 'test.mkv'
+@pytest.mark.parametrize('ext', ['flac', 'mkv', 'mp3', 'mp4', 'opus'])
+def test_add_info_json_to_media_file_skips_existing(mocker: MockerFixture, tmp_path: Path,
+                                                    ext: str) -> None:
+    media_file = tmp_path / f'test.{ext}'
     media_file.write_bytes(b'dummy')
     info_json = tmp_path / 'test.info.json'
     info_json.write_text('{"upload_date": "20220101"}')
     mock_run = mocker.patch('deltona.media.sp.run')
-    mock_run.return_value.stdout = (
-        "Attachment ID 1: type 'application/json', size 123 bytes, file name 'info.json'")
-    mocker.patch('deltona.media.utime')
-    mocker.patch('deltona.media.Path.unlink')
-    mocker.patch('deltona.media.Path.exists', return_value=True)
-    mocker.patch('deltona.media.Path.open',
-                 mocker.mock_open(read_data='{"upload_date": "20220101"}'))
+    mocker.patch('deltona.media.has_info_json', return_value=True)
     add_info_json_to_media_file(media_file, info_json)
-    assert mock_run.called
+    mock_run.assert_not_called()
+    assert info_json.exists()
+
+
+def test_add_info_json_to_media_file_mkv_force(mocker: MockerFixture, tmp_path: Path) -> None:
+    media_file = tmp_path / 'test.mkv'
+    media_file.write_bytes(b'dummy')
+    info_json = tmp_path / 'test.info.json'
+    info_json.write_text('{}')
+    mock_run = mocker.patch('deltona.media.sp.run')
+    mocker.patch('deltona.media.has_info_json', return_value=True)
+    add_info_json_to_media_file(media_file, info_json, force=True)
+    mock_run.assert_called_once_with(
+        ('mkvpropedit', str(media_file), '--delete-attachment', 'name:info.json',
+         '--attachment-name', 'info.json', '--attachment-mime-type', 'application/json',
+         '--add-attachment', str(info_json)),
+        check=True,
+        capture_output=True)
+    assert not info_json.exists()
+
+
+@pytest.mark.parametrize(('ext', 'key'), [('flac', 'info_json='), ('mp3', 'TXXX=info_json\\=')])
+def test_add_info_json_to_media_file_force_replaces_tag(mocker: MockerFixture, tmp_path: Path,
+                                                        ext: str, key: str) -> None:
+    media_file = tmp_path / f'test.{ext}'
+    media_file.write_bytes(b'dummy')
+    info_json = tmp_path / 'test.info.json'
+    info_json.write_text('{"new": 1}')
+    mocker.patch('deltona.media.has_info_json', return_value=True)
+    written: list[str] = []
+
+    def run(cmd: tuple[str, ...], **_: object) -> None:
+        if cmd[-1].endswith('.ffmetadata'):
+            Path(cmd[-1]).write_text(f';FFMETADATA1\n{key}{{"old": 1}}\ntitle=T\n',
+                                     encoding='utf-8')
+        elif (metadata := cmd[cmd.index('-map_metadata') - 1].removeprefix('file:')):
+            written.append(Path(metadata).read_text(encoding='utf-8'))
+
+    mocker.patch('deltona.media.sp.run', side_effect=run)
+    add_info_json_to_media_file(media_file, info_json, force=True)
+    assert written == [f';FFMETADATA1\n{key}{{"new": 1}}\ntitle=T\n']
 
 
 def test_add_info_json_to_media_file_mkv(mocker: MockerFixture, tmp_path: Path) -> None:
@@ -1046,14 +1105,18 @@ def test_add_info_json_to_media_file_mkv(mocker: MockerFixture, tmp_path: Path) 
     info_json = tmp_path / 'test.info.json'
     info_json.write_text('{"upload_date": "20220101"}')
     mock_run = mocker.patch('deltona.media.sp.run')
-    mock_run.return_value.stdout = ''
     mock_utime = mocker.patch('deltona.media.utime')
     mocker.patch('deltona.media.Path.unlink')
+    mocker.patch('deltona.media.has_info_json', return_value=False)
     mocker.patch('deltona.media.Path.exists', return_value=True)
     mocker.patch('deltona.media.Path.open',
                  mocker.mock_open(read_data='{"upload_date": "20220101"}'))
     add_info_json_to_media_file(media_file, info_json)
-    assert mock_run.call_count == 2
+    mock_run.assert_called_once_with(
+        ('mkvpropedit', str(media_file), '--attachment-name', 'info.json', '--attachment-mime-type',
+         'application/json', '--add-attachment', str(info_json)),
+        check=True,
+        capture_output=True)
     mock_utime.assert_called_once()
 
 
@@ -1088,6 +1151,7 @@ def test_add_info_json_to_media_file_set_date_handles_missing_upload_date(
     mocker.patch('deltona.media.copyfile')
     mock_utime = mocker.patch('deltona.media.utime')
     mocker.patch('deltona.media.Path.unlink')
+    mocker.patch('deltona.media.has_info_json', return_value=False)
     mocker.patch('deltona.media.Path.exists', return_value=True)
     mocker.patch('deltona.media.Path.open', mocker.mock_open(read_data='{}'))
     add_info_json_to_media_file(media_file, info_json)
@@ -1103,6 +1167,7 @@ def test_add_info_json_to_media_file_set_date_handles_empty_upload_date(
     mocker.patch('deltona.media.copyfile')
     mock_utime = mocker.patch('deltona.media.utime')
     mocker.patch('deltona.media.Path.unlink')
+    mocker.patch('deltona.media.has_info_json', return_value=False)
     mocker.patch('deltona.media.Path.exists', return_value=True)
     mocker.patch('deltona.media.Path.open', mocker.mock_open(read_data='{"upload_date": ""}'))
     add_info_json_to_media_file(media_file, info_json)

@@ -109,12 +109,15 @@ def test_supported_audio_input_formats_main_oserror(mocker: MockerFixture,
     assert result.exit_code != 0
 
 
-def test_add_info_json_main(mocker: MockerFixture, runner: CliRunner, tmp_path: Path) -> None:
+@pytest.mark.parametrize(('args', 'force'), [([], False), (['--force'], True), (['-f'], True)])
+def test_add_info_json_main(mocker: MockerFixture, runner: CliRunner, tmp_path: Path,
+                            args: list[str], *, force: bool) -> None:
     f = tmp_path / 'file.mp3'
     f.write_text('dummy')
-    mocker.patch('deltona.commands.media.add_info_json_to_media_file')
-    result = runner.invoke(add_info_json_main, [str(f)])
+    add = mocker.patch('deltona.commands.media.add_info_json_to_media_file')
+    result = runner.invoke(add_info_json_main, [*args, str(f)])
     assert result.exit_code == 0
+    add.assert_called_once_with(f, debug=False, force=force)
 
 
 def test_display_info_json_main_success(mocker: MockerFixture, runner: CliRunner,
