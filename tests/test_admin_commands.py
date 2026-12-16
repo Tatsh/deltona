@@ -1253,7 +1253,7 @@ def test_rclone_download_main_generate_service_launchd(mocker: MockerFixture, ru
         str(config), '-k', 'launchd', '--generate-service'
     ])
     assert result.exit_code == 0, result.output
-    parsed: dict[str, Any] = plistlib.loads(result.output.encode())
+    parsed: dict[str, Any] = plistlib.loads(result.stdout.encode())
     # launchd jobs read the password from the keychain themselves.
     assert set(parsed['EnvironmentVariables']) == {'PATH'}
     assert parsed['StartInterval'] == 3600
