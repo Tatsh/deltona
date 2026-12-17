@@ -274,6 +274,7 @@ msys
 mvid
 myproject
 mypy
+mypyc
 namedtuples
 newtabpage
 niquests
