@@ -71,7 +71,7 @@ classifiers = [
 ]
 dependencies = [
   "anyio>=4.16.0",
-  "async-lru>=2.4.0",
+  "async-lru>=2.5.0",
   "bascom>=0.2.0",
   "binaryornot>=0.6.0",
   "click>=8.5.1",
