@@ -27,9 +27,9 @@ level margin: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .\" new: \\n[rst2man-indent\\n[rst2man-indent-level]]
 .in \\n[rst2man-indent\\n[rst2man-indent-level]]u
 ..
-.TH "DELTONA" "1" "Dec 03, 2026" "0.6.1" "deltona"
+.TH "DELTONA" "1" "Dec 17, 2026" "0.7.0" "deltona"
 .SH NAME
-deltona \- deltona v0.6.1
+deltona \- deltona v0.7.0
 .sp
 A lot of uncategorised utilities.
 .SH CLEAN-OLD-KERNELS-MODULES
@@ -1347,6 +1347,8 @@ Example invocation: add\-cdda\-times 01:02:73 02:05:09
 .sp
 Embed info.json in a media file.
 .sp
+A file that already has an embedded info.json is skipped and its info.json file is kept.
+.sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
@@ -1362,6 +1364,11 @@ Options
 .TP
 .B \-d, \-\-debug
 Enable debug output.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-f, \-\-force
+Replace an embedded info.json and delete the info.json file.
 .UNINDENT
 .sp
 Arguments
@@ -1785,6 +1792,8 @@ Optional argument(s)
 .sp
 Embed info.json in a media file.
 .sp
+A file that already has an embedded info.json is skipped and its info.json file is kept.
+.sp
 Usage
 .INDENT 0.0
 .INDENT 3.5
@@ -1800,6 +1809,11 @@ Options
 .TP
 .B \-d, \-\-debug
 Enable debug output.
+.UNINDENT
+.INDENT 0.0
+.TP
+.B \-f, \-\-force
+Replace an embedded info.json and delete the info.json file.
 .UNINDENT
 .sp
 Arguments

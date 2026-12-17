@@ -9,21 +9,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+## [0.7.0] - 2026-12-17
+
 ### Added
 
 - `has_info_json` reports whether a media file has an embedded `info.json`.
 - `mp4json -f/--force` (and `force` in `add_info_json_to_media_file`) replaces an embedded
   `info.json`.
+- `deltona.services.service_executable` returns the path a service definition uses to run a
+  program.
 
 ### Changed
 
-- `mp4json` skips a file that already has an embedded `info.json` in any supported format and keeps
-  its `info.json` file. Previously only MKV files were skipped (and their `info.json` file was
-  deleted), and other formats were embedded again.
+- Generated service definitions for `merge-dependabot-prs`, `merge-pre-commit-prs`,
+  `rclone-bisyncd`, and `rclone-download` use a copy of the program outside the running virtual
+  environment when a copy is on `PATH`. A copy inside the virtual environment is used only as a
+  fallback, with a warning.
+- `mp4json` skips a file that already has an embedded `info.json` in any supported format and
+  retains its `info.json` file. Previously only MKV files were skipped (and their `info.json` file
+  was deleted), and files in other formats had `info.json` embedded again.
 
 ### Fixed
 
-- `get_info_json` reads the MKV attachment named `info.json`. It read attachment 1, which is the
+- `get_info_json` reads the `info.json` MKV attachment. It read attachment 1. Attachment 1 is the
   cover image when yt-dlp embeds a thumbnail.
 
 ## [0.6.1] - 2026-12-03
@@ -600,7 +608,8 @@ Minor release for testing the release process.
 
 First version. `check_bookmarks_html_urls` may have unresolved issues.
 
-[unreleased]: https://github.com/Tatsh/deltona/compare/v0.6.1...HEAD
+[unreleased]: https://github.com/Tatsh/deltona/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Tatsh/deltona/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/Tatsh/deltona/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Tatsh/deltona/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Tatsh/deltona/compare/v0.5.0...v0.5.1
