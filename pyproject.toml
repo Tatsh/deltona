@@ -331,6 +331,7 @@ max-returns = 10
 max-statements = 150
 
 [tool.uv]
+constraint-dependencies = ["roman<5.3"]
 default-groups = "all"
 exclude-newer = "1 week"
 
