@@ -59,7 +59,7 @@ def add_cdda_times_main(times: tuple[str, ...]) -> None:
 
     A CDDA timestamp is 3 zero-prefixed integers MM:SS:FF, separated by colons. FF is the number of
     frames out of 75.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     if (result := add_cdda_times(times)) is None:
         raise click.Abort
     click.echo(result)
@@ -75,7 +75,7 @@ def add_cdda_times_main(times: tuple[str, ...]) -> None:
               help='Wait time in seconds.',
               metavar='TIME')
 def wait_for_disc_main(drive_path: Path, wait_time: float = 1.0) -> None:
-    """Wait for a disc in a drive to be ready."""  # ruff:ignore[docstring-missing-exception]
+    """Wait for a disc in a drive to be ready."""  # ruff:ignore[undocumented-raised-exception]
     if not wait_for_disc(str(drive_path), sleep_time=wait_time):
         raise click.Abort
 
@@ -180,7 +180,7 @@ def wait_for_disc_main(drive_path: Path, wait_time: float = 1.0) -> None:
               is_flag=True,
               help='Create UDF DVD image (this option will overwrite all other volume settings).')
 @click.option('-d', '--debug', is_flag=True, help='Enable debug logging.')
-def ultraiso_main(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+def ultraiso_main(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
         ahide: str | None = None,
         appid: str | None = None,
         bin2iso: Path | None = None,
@@ -228,7 +228,7 @@ def ultraiso_main(  # ruff:ignore[too-many-arguments, too-many-positional-argume
     CLI interface to UltraISO.
 
     On non-Windows, runs UltraISO via Wine.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     kwargs = {'prefix': prefix} if prefix and not IS_WINDOWS else {}
     setup_logging(debug=debug, loggers={'deltona': {}})
     try:
@@ -284,7 +284,7 @@ def ultraiso_main(  # ruff:ignore[too-many-arguments, too-many-positional-argume
 @click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
 @click.argument('device')
 def supported_audio_input_formats_main(device: str, *, debug: bool = False) -> None:
-    """Get supported input formats and sample rates by invoking ffmpeg."""  # ruff:ignore[docstring-missing-exception]
+    """Get supported input formats and sample rates by invoking ffmpeg."""  # ruff:ignore[undocumented-raised-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     try:
         for format_, rate in supported_audio_input_formats(device):
@@ -319,7 +319,7 @@ def add_info_json_main(filename: Sequence[Path],
 @click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
 @click.argument('filename', type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def display_info_json_main(filename: Path, *, debug: bool = False) -> None:
-    """Display embedded info.json in a media file."""  # ruff:ignore[docstring-missing-exception]
+    """Display embedded info.json in a media file."""  # ruff:ignore[undocumented-raised-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     try:
         click.echo(get_info_json(filename, raw=True))
@@ -479,7 +479,7 @@ def ke_ebook_ex_main(paths: Sequence[Path],
               help='Temporary directory for processing.',
               type=click.Path(file_okay=False, path_type=Path))
 @click.option('-d', '--debug', is_flag=True, help='Enable debug output.')
-def encode_dashcam_main(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]
+def encode_dashcam_main(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]
         front_dir: Path,
         rear_dir: Path | None,
         output_dir: Path,
@@ -532,7 +532,7 @@ def encode_dashcam_main(  # ruff:ignore[too-many-arguments, too-many-positional-
     Example use:
 
         encode-dashcam Movie_F/ Movie_R/ ~/output_dir
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     setup_logging(debug=debug, loggers={'deltona': {}})
     if rear_dir is not None and (Path(front_dir).resolve(strict=True)
                                  == Path(rear_dir).resolve(strict=True)):

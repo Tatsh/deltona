@@ -72,7 +72,7 @@ def bookmarks(user_data: ChromeUserData,
     FOLDER optionally limits the output to one folder and everything under it. Give it as a
     slash-separated path such as `Bookmarks bar/Development`; the first segment may be a root name
     such as `other`. Matching ignores case.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         roots = read_bookmarks(profile.path)
@@ -111,7 +111,7 @@ def list_downloads(user_data: ChromeUserData,
                    state: str | None = None,
                    *,
                    as_json: bool = False) -> None:
-    """Dump every download recorded in a profile's `History` database."""  # ruff:ignore[docstring-missing-exception]
+    """Dump every download recorded in a profile's `History` database."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     state_value = None
     if state:
@@ -158,7 +158,7 @@ def list_history(user_data: ChromeUserData,
                  as_json: bool = False,
                  search_terms: bool = False,
                  urls_only: bool = False) -> None:
-    """Dump a profile's browsing history."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's browsing history."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     columns: tuple[str, ...]
     if search_terms:
@@ -186,7 +186,7 @@ def list_shortcuts(user_data: ChromeUserData,
                    profile_name: str = 'Default',
                    *,
                    as_json: bool = False) -> None:
-    """Dump a profile's omnibox shortcuts."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's omnibox shortcuts."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         rows = read_shortcuts(profile.path)
@@ -207,7 +207,7 @@ def list_top_sites(user_data: ChromeUserData,
                    profile_name: str = 'Default',
                    *,
                    as_json: bool = False) -> None:
-    """Dump a profile's top sites."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's top sites."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         rows = read_top_sites(profile.path)
@@ -225,7 +225,7 @@ def spell_check(user_data: ChromeUserData,
                 profile_name: str = 'Default',
                 *,
                 as_json: bool = False) -> None:
-    """Dump a profile's custom spell-check dictionary."""  # ruff:ignore[docstring-missing-exception]
+    """Dump a profile's custom spell-check dictionary."""  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     try:
         data = read_custom_dictionary(profile.path)

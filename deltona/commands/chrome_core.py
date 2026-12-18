@@ -231,7 +231,7 @@ def query(user_data: ChromeUserData,
 
     DATABASE is a file name within the profile directory, such as `Web Data` or `History`. Use
     `list-databases` to see what is available.
-    """  # ruff:ignore[docstring-missing-exception]
+    """  # ruff:ignore[undocumented-raised-exception]
     profile = resolve_profile(user_data, profile_name)
     path = profile.path / database
     if not is_sqlite_database(path):

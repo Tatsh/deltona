@@ -157,7 +157,7 @@ class FakeChromeUserData:
             for table, values in (rows or {}).items():
                 for row in values:
                     placeholders = ', '.join('?' * len(row))
-                    statement = f'INSERT INTO {table} VALUES ({placeholders})'  # ruff: ignore[hardcoded-sql-expression]
+                    statement = f'INSERT INTO {table} VALUES ({placeholders})'  # ruff: ignore[suspicious-sql-string-construction]
                     connection.execute(statement, row)
             connection.commit()
         finally:

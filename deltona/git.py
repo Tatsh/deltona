@@ -217,7 +217,7 @@ def _log_merge_failure(number: int, name: str) -> None:
     # Called only from ``except`` handlers, so ``sys.exc_info`` is set and
     # ``log.exception`` attaches the traceback even though it is not lexically inside the handler.
     if log.isEnabledFor(logging.DEBUG):
-        log.exception(  # ruff:ignore[log-exception-outside-except-handler]
+        log.exception(  # ruff:ignore[logging-exception-outside-except-handler]
             'Failed to merge PR %s in repository `%s`. Will retry.', number, name)
     else:
         log.warning('Failed to merge PR %s in repository `%s`. Will retry.', number, name)
@@ -506,7 +506,7 @@ async def merge_dependabot_pull_requests(*,
         If any pull request could not be merged. The exception's ``remaining``
         attribute maps each affected repository's full name to the number of
         Dependabot pull requests still unmerged.
-    """  # ruff:ignore[docstring-extraneous-exception]
+    """  # ruff:ignore[extraneous-docstring-exception]
     await _merge_bot_pull_requests(archive_email=archive_email,
                                    base_url=base_url,
                                    email=email,
@@ -572,7 +572,7 @@ async def merge_pre_commit_ci_pull_requests(*,
         If any pull request could not be merged. The exception's ``remaining``
         attribute maps each affected repository's full name to the number of
         pre-commit.ci pull requests still unmerged.
-    """  # ruff:ignore[docstring-extraneous-exception]
+    """  # ruff:ignore[extraneous-docstring-exception]
     await _merge_bot_pull_requests(archive_email=archive_email,
                                    base_url=base_url,
                                    email=email,
@@ -637,7 +637,7 @@ async def close_pre_commit_ci_pull_requests(*,
         If any pull request could not be closed. The exception's ``remaining``
         attribute maps each affected repository's full name to the number of
         pre-commit.ci pull requests still open.
-    """  # ruff:ignore[docstring-extraneous-exception]
+    """  # ruff:ignore[extraneous-docstring-exception]
     await _merge_bot_pull_requests(archive_email=archive_email,
                                    base_url=base_url,
                                    bot_login=PRE_COMMIT_CI_LOGIN,

@@ -344,7 +344,7 @@ def encrypt_credential(kind: ServiceKind, file_name: str, data: bytes, *, name: 
     ------
     subprocess.CalledProcessError
         If ``systemd-creds`` fails.
-    """  # ruff: ignore[docstring-extraneous-exception]
+    """  # ruff: ignore[extraneous-docstring-exception]
     if name == KEYRING_CREDENTIAL_NAME and not entry_points(group='keyring.backends',
                                                             name='systemd-creds'):
         log.warning(

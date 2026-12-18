@@ -103,7 +103,7 @@ def supported_audio_input_formats(
 
 def is_audio_input_format_supported(
         input_device: str,
-        format: str,  # ruff:ignore[builtin-argument-shadowing]
+        format: str,  # ruff:ignore[builtin-parameter-shadowing]
         rate: int) -> bool:
     """
     Check if an audio format is supported by a device.
@@ -753,7 +753,7 @@ def group_pairs(pairs: Sequence[tuple[Path, Path]],
     return groups
 
 
-def archive_dashcam_footage(  # ruff:ignore[too-many-arguments, too-many-locals]
+def archive_dashcam_footage(  # ruff:ignore[too-many-parameters, too-many-locals]
         front_dir: StrPath,
         rear_dir: StrPath | None,
         output_dir: StrPath,
@@ -884,7 +884,7 @@ def archive_dashcam_footage(  # ruff:ignore[too-many-arguments, too-many-locals]
     ------
     subprocess.CalledProcessError
         If an FFmpeg invocation fails.
-    """  # ruff:ignore[docstring-extraneous-exception]
+    """  # ruff:ignore[extraneous-docstring-exception]
     from send2trash import send2trash  # ruff:ignore[import-outside-top-level]
 
     output_dir = Path(output_dir)
