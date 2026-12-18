@@ -11,6 +11,7 @@ import pytest
 
 from deltona.actions import RetryCandidate, RetryRule
 from deltona.commands.git import (
+    close_pre_commit_ci_prs_main,
     git_checkout_default_branch_main,
     git_open_main,
     git_rebase_default_branch_main,
@@ -22,6 +23,7 @@ from deltona.git import (
     DEPENDABOT_LOGIN,
     PRE_COMMIT_CI_LOGIN,
     DependabotMergeError,
+    PreCommitCICloseError,
     PreCommitCIMergeError,
 )
 from deltona.gmail import GmailAuthorizationError, GmailConfigurationError
@@ -394,6 +396,33 @@ def test_merge_pre_commit_ci_prs_main(mocker: MockerFixture, runner: CliRunner) 
     assert mock_merge.call_args_list[1].kwargs['repos'] == ('tatsh/alpha', 'tatsh/beta')
 
 
+def test_close_pre_commit_ci_prs_main(mocker: MockerFixture, runner: CliRunner) -> None:
+    failure = PreCommitCICloseError({'tatsh/alpha': 1})
+    mock_close = mocker.patch('deltona.commands.git.close_pre_commit_ci_pull_requests',
+                              new_callable=mocker.AsyncMock,
+                              side_effect=[failure, None])
+    mock_merge = mocker.patch('deltona.commands.git.merge_pre_commit_ci_pull_requests',
+                              new_callable=mocker.AsyncMock)
+    mocker.patch('deltona.commands.git.sleep')
+    mocker.patch('keyring.get_password', return_value='dummy_token')
+
+    result = runner.invoke(close_pre_commit_ci_prs_main)
+    assert result.exit_code == 0
+    assert mock_close.call_count == 2
+    mock_merge.assert_not_called()
+    assert 'tatsh/alpha: 1 pull request' in result.output
+    assert mock_close.call_args_list[1].kwargs['repos'] == ('tatsh/alpha',)
+
+
+def test_close_pre_commit_ci_prs_main_generate_service_describes_closing(
+        mocker: MockerFixture, runner: CliRunner) -> None:
+    mocker.patch('deltona.services.shutil.which', return_value=None)
+    result = runner.invoke(close_pre_commit_ci_prs_main,
+                           ['--generate-service', '-k', 'systemd-system', '-u', 'alice'])
+    assert result.exit_code == 0, result.output
+    assert 'Close bot pull requests on GitHub for alice.' in result.output
+
+
 def test_merge_pre_commit_ci_prs_main_forwards_repos(mocker: MockerFixture,
                                                      runner: CliRunner) -> None:
     mock_merge = mocker.patch('deltona.commands.git.merge_pre_commit_ci_pull_requests',
@@ -639,7 +668,8 @@ def test_retry_gh_jobs_main_passes_since_through(mocker: MockerFixture, runner: 
 
 @pytest.mark.parametrize(('command', 'program'),
                          [(merge_dependabot_prs_main, 'merge-dependabot-prs'),
-                          (merge_pre_commit_ci_prs_main, 'merge-pre-commit-prs')])
+                          (merge_pre_commit_ci_prs_main, 'merge-pre-commit-prs'),
+                          (close_pre_commit_ci_prs_main, 'close-pre-commit-prs')])
 def test_merge_prs_main_generate_service(mocker: MockerFixture, runner: CliRunner,
                                          command: click.Command, program: str) -> None:
     mocker.patch('deltona.services.shutil.which', return_value=None)

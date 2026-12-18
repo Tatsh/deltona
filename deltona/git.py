@@ -36,9 +36,9 @@ if TYPE_CHECKING:
 
 __all__ = ('DEFAULT_NOTIFICATION_POLL_SECONDS', 'DEFAULT_SWEEP_SECONDS', 'DEPENDABOT_LOGIN',
            'KEYRING_SERVICE', 'PRE_COMMIT_CI_LOGIN', 'BotMergeError', 'DependabotMergeError',
-           'PreCommitCIMergeError', 'convert_git_ssh_url_to_https', 'get_github_default_branch',
-           'github_token', 'merge_dependabot_pull_requests', 'merge_pre_commit_ci_pull_requests',
-           'watch_and_merge')
+           'PreCommitCICloseError', 'PreCommitCIMergeError', 'close_pre_commit_ci_pull_requests',
+           'convert_git_ssh_url_to_https', 'get_github_default_branch', 'github_token',
+           'merge_dependabot_pull_requests', 'merge_pre_commit_ci_pull_requests', 'watch_and_merge')
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,12 @@ class DependabotMergeError(BotMergeError):
     """Raised when one or more Dependabot pull requests could not be merged."""
     def __init__(self, remaining: Mapping[str, int]) -> None:
         super().__init__(remaining, bot_label='Dependabot')
+
+
+class PreCommitCICloseError(BotMergeError):
+    """Raised when one or more pre-commit.ci pull requests could not be closed."""
+    def __init__(self, remaining: Mapping[str, int]) -> None:
+        super().__init__(remaining, bot_label='pre-commit.ci')
 
 
 class PreCommitCIMergeError(BotMergeError):
@@ -311,6 +317,48 @@ async def _after_merge(gh: gidgethub.abc.GitHubAPI, session: niquests.AsyncSessi
         await _archive_email(session, access_token=access_token, full_name=full_name, number=number)
 
 
+async def _post_recreate_if_missing(gh: gidgethub.abc.GitHubAPI, full_name: str, number: int,
+                                    recreate_command: str) -> None:
+    comments = [c async for c in gh.getiter(f'/repos/{full_name}/issues/{number}/comments')]
+    if not comments or recreate_command not in comments[-1]['body']:
+        await gh.post(f'/repos/{full_name}/issues/{number}/comments',
+                      data={'body': recreate_command})
+
+
+async def _merge_pull(gh: gidgethub.abc.GitHubAPI, repo: Mapping[str, Any], number: int, *,
+                      recreate_command: str) -> bool | None:
+    # ``None`` is a pull request GitHub declined to merge without an error. The bot is asked to
+    # recreate it, and the next pass retries it, but it does not count as remaining.
+    full_name = repo['full_name']
+    try:
+        await gh.getitem(f'/repos/{full_name}/pulls/{number}')
+    except gidgethub.HTTPException:
+        _log_merge_failure(number, repo['name'])
+        return False
+    try:
+        result = await gh.put(f'/repos/{full_name}/pulls/{number}/merge',
+                              data={'merge_method': 'rebase'})
+    except gidgethub.HTTPException:
+        _log_merge_failure(number, repo['name'])
+        await _post_recreate_if_missing(gh, full_name, number, recreate_command)
+        return False
+    if not result.get('merged'):
+        log.debug('Merge did not raise but merged is False.')
+        await _post_recreate_if_missing(gh, full_name, number, recreate_command)
+        return None
+    return True
+
+
+async def _close_pull(gh: gidgethub.abc.GitHubAPI, repo: Mapping[str, Any], number: int) -> bool:
+    try:
+        await gh.patch(f'/repos/{repo["full_name"]}/pulls/{number}', data={'state': 'closed'})
+    except gidgethub.HTTPException:
+        log.warning('Failed to close PR %s in repository `%s`. Will retry.', number, repo['name'])
+        return False
+    log.info('Closed PR %s in repository `%s`.', number, repo['name'])
+    return True
+
+
 async def _merge_bot_pull_requests(*,
                                    token: str,
                                    bot_login: str,
@@ -324,43 +372,25 @@ async def _merge_bot_pull_requests(*,
                                    repos: Iterable[str] | None = None,
                                    mark_notifications_done: bool = False,
                                    archive_email: bool = False,
+                                   close: bool = False,
                                    email: str | None = None) -> None:
     http_limiter = anyio.CapacityLimiter(max_concurrent_http_requests)
     task_limiter = anyio.CapacityLimiter(concurrency or os.cpu_count() or 1)
     notification_threads: dict[tuple[str, int], str] = {}
     access_token: str | None = None
 
-    async def post_recreate_if_missing(full_name: str, number: int) -> None:
-        comments = [c async for c in gh.getiter(f'/repos/{full_name}/issues/{number}/comments')]
-        if not comments or recreate_command not in comments[-1]['body']:
-            await gh.post(f'/repos/{full_name}/issues/{number}/comments',
-                          data={'body': recreate_command})
-
     async def process_pull(repo: Mapping[str, Any], number: int) -> bool:
         full_name = repo['full_name']
-        try:
-            await gh.getitem(f'/repos/{full_name}/pulls/{number}')
-        except gidgethub.HTTPException:
-            _log_merge_failure(number, repo['name'])
-            return False
-        try:
-            result = await gh.put(f'/repos/{full_name}/pulls/{number}/merge',
-                                  data={'merge_method': 'rebase'})
-            if not result.get('merged'):
-                log.debug('Merge did not raise but merged is False.')
-                await post_recreate_if_missing(full_name, number)
-                return True
-        except gidgethub.HTTPException:
-            _log_merge_failure(number, repo['name'])
-            await post_recreate_if_missing(full_name, number)
-            return False
-        await _after_merge(gh,
-                           session,
-                           access_token=access_token,
-                           full_name=full_name,
-                           number=number,
-                           thread_id=notification_threads.get((full_name, number)))
-        return True
+        outcome = await (_close_pull(gh, repo, number) if close else _merge_pull(
+            gh, repo, number, recreate_command=recreate_command))
+        if outcome:
+            await _after_merge(gh,
+                               session,
+                               access_token=access_token,
+                               full_name=full_name,
+                               number=number,
+                               thread_id=notification_threads.get((full_name, number)))
+        return outcome is not False
 
     async def process_repo(repo: Mapping[str, Any]) -> tuple[str, int]:
         async with task_limiter:
@@ -552,6 +582,72 @@ async def merge_pre_commit_ci_pull_requests(*,
                                    mark_notifications_done=mark_notifications_done,
                                    max_concurrent_http_requests=max_concurrent_http_requests,
                                    recreate_command='pre-commit.ci autofix',
+                                   repos=repos,
+                                   token=token,
+                                   uses_bot=_uses_pre_commit_ci)
+
+
+async def close_pre_commit_ci_pull_requests(*,
+                                            token: str,
+                                            base_url: str | None = None,
+                                            concurrency: int | None = None,
+                                            max_concurrent_http_requests: int = 3,
+                                            repos: Iterable[str] | None = None,
+                                            mark_notifications_done: bool = False,
+                                            archive_email: bool = False,
+                                            email: str | None = None) -> None:
+    """
+    Close pull requests made by `pre-commit.ci <https://pre-commit.ci>`_ on GitHub.
+
+    pre-commit.ci cannot turn its autoupdate off, so this closes the autoupdate pull requests of
+    repositories that have Dependabot update their hooks instead. Repositories are processed as
+    :py:func:`merge_pre_commit_ci_pull_requests` processes them.
+
+    Parameters
+    ----------
+    token : str
+        The GitHub token.
+    base_url : str | None
+        The base URL of the GitHub API (for enterprise).
+    concurrency : int | None
+        Maximum number of repositories processed in parallel. Defaults to the
+        number of CPUs reported by :py:func:`os.cpu_count`, or ``1`` when that
+        is unavailable.
+    max_concurrent_http_requests : int
+        Hard cap on simultaneous in-flight HTTP requests. Default is ``3``.
+    repos : Iterable[str] | None
+        Specific repositories to process. Each item may be a bare repository
+        name (resolved against the authenticated user's login) or a fully
+        qualified ``owner/name``. When ``None``, every accessible repository
+        is processed.
+    mark_notifications_done : bool
+        Mark the GitHub notification thread for each closed pull request as
+        done. Requires a token with the ``notifications`` or ``repo`` scope.
+    archive_email : bool
+        Archive the Gmail thread notifying about each closed pull request.
+        Credentials are read from the keyring under the service
+        ``deltona:mpr:google`` keyed on the email address.
+    email : str | None
+        The email address to archive mail for. Defaults to the address on the
+        authenticated GitHub account.
+
+    Raises
+    ------
+    PreCommitCICloseError
+        If any pull request could not be closed. The exception's ``remaining``
+        attribute maps each affected repository's full name to the number of
+        pre-commit.ci pull requests still open.
+    """  # ruff:ignore[docstring-extraneous-exception]
+    await _merge_bot_pull_requests(archive_email=archive_email,
+                                   base_url=base_url,
+                                   bot_login=PRE_COMMIT_CI_LOGIN,
+                                   close=True,
+                                   concurrency=concurrency,
+                                   email=email,
+                                   error_class=PreCommitCICloseError,
+                                   mark_notifications_done=mark_notifications_done,
+                                   max_concurrent_http_requests=max_concurrent_http_requests,
+                                   recreate_command='',
                                    repos=repos,
                                    token=token,
                                    uses_bot=_uses_pre_commit_ci)

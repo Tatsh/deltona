@@ -10,7 +10,9 @@ import pytest
 from deltona.git import (
     DEPENDABOT_LOGIN,
     DependabotMergeError,
+    PreCommitCICloseError,
     PreCommitCIMergeError,
+    close_pre_commit_ci_pull_requests,
     convert_git_ssh_url_to_https,
     get_github_default_branch,
     github_token,
@@ -653,3 +655,36 @@ async def test_watch_and_merge_ignores_a_notification_with_no_url(mocker: Mocker
 
     await _watch(runs, sweep=10_000)
     assert len(runs) == 1
+
+
+@pytest.mark.asyncio
+async def test_close_pre_commit_ci_pull_requests_closes_without_merging(
+        fake_github: FakeGitHub) -> None:
+    fake_github.add_repo('tatsh/repo', files={'.pre-commit-config.yaml'})
+    fake_github.add_pull('tatsh/repo', 7, user_login='pre-commit-ci[bot]')
+    fake_github.add_pull('tatsh/repo', 8, user_login='someone')
+    fake_github.add_notification('tatsh/repo', 7, thread_id='99')
+    await close_pre_commit_ci_pull_requests(token='fake_token', mark_notifications_done=True)
+    assert fake_github.close_calls == [('tatsh/repo', 7, {'state': 'closed'})]
+    assert fake_github.merge_calls == []
+    assert fake_github.posted_comments == []
+    assert fake_github.threads_marked_done == ['99']
+
+
+@pytest.mark.asyncio
+async def test_close_pre_commit_ci_pull_requests_skips_repositories_without_config(
+        fake_github: FakeGitHub) -> None:
+    fake_github.add_repo('tatsh/repo')
+    fake_github.add_pull('tatsh/repo', 7, user_login='pre-commit-ci[bot]')
+    await close_pre_commit_ci_pull_requests(token='fake_token')
+    assert fake_github.close_calls == []
+
+
+@pytest.mark.asyncio
+async def test_close_pre_commit_ci_pull_requests_should_raise(fake_github: FakeGitHub) -> None:
+    fake_github.add_repo('tatsh/some-repo', files={'.pre-commit-config.yaml'})
+    fake_github.add_pull('tatsh/some-repo', 3, user_login='pre-commit-ci[bot]', close_error=422)
+    with pytest.raises(PreCommitCICloseError) as exc_info:
+        await close_pre_commit_ci_pull_requests(token='fake_token')
+    assert exc_info.value.remaining == {'tatsh/some-repo': 1}
+    assert exc_info.value.bot_label == 'pre-commit.ci'

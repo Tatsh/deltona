@@ -22,6 +22,7 @@ _COMMANDS: dict[str, str] = {
     'chrome-bisect-flags': 'deltona.commands.www:chrome_bisect_flags_main',
     'chrome-dump': 'deltona.commands.chrome:chrome_dump',
     'clean-old-kernels-modules': 'deltona.commands.admin:clean_old_kernels_and_modules_main',
+    'close-pre-commit-prs': 'deltona.commands.git:close_pre_commit_ci_prs_main',
     'connect-g603': 'deltona.commands.desktop:connect_g603_main',
     'cssq': 'deltona.commands.string:cssq_main',
     'display-info-json': 'deltona.commands.media:display_info_json_main',

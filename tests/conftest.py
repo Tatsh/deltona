@@ -254,6 +254,7 @@ class FakePull:
     merged: bool = True
     merge_error: int | None = None
     get_error: int | None = None
+    close_error: int | None = None
     comments: list[str] = field(default_factory=list)
 
 
@@ -433,6 +434,7 @@ class FakeGitHub:
         self.requests: list[tuple[str, str]] = []
         self.repo_gets: list[str] = []
         self.merge_calls: list[tuple[str, int, dict[str, Any]]] = []
+        self.close_calls: list[tuple[str, int, dict[str, Any]]] = []
         self.posted_comments: list[tuple[str, int, str]] = []
         self.user_endpoint_hit = False
         self.list_repos_hit = False
@@ -572,7 +574,7 @@ class FakeGitHub:
         if (match := self._MERGE.match(path)):
             return self._route_merge(match, data)
         if (match := self._PULL.match(path)):
-            return self._route_pull(match)
+            return self._route_pull(method, match, data)
         if (match := self._PULLS.match(path)):
             return self._route_pulls(match)
         if (match := self._CONTENTS.match(path)):
@@ -607,9 +609,14 @@ class FakeGitHub:
             return pull.merge_error, {'message': 'merge failed'}
         return 200, {'merged': pull.merged}
 
-    def _route_pull(self, match: re.Match[str]) -> tuple[int, Any]:
+    def _route_pull(self, method: str, match: re.Match[str], data: bytes | None) -> tuple[int, Any]:
         full, number = match['full'], int(match['num'])
         pull = self._find_pull(full, number)
+        if method == 'PATCH':
+            self.close_calls.append((full, number, json.loads(data) if data else {}))
+            if pull.close_error is not None:
+                return pull.close_error, {'message': 'close failed'}
+            return 200, {'number': pull.number, 'state': 'closed'}
         if pull.get_error is not None:
             return pull.get_error, {'message': 'pull failed'}
         return 200, {'number': pull.number, 'user': {'login': pull.user_login}}

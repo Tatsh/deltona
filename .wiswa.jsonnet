@@ -62,6 +62,7 @@ local utils = import 'utils.libsonnet';
         'upload-to-imgbb': 'deltona.commands.desktop:upload_to_imgbb_main',
         'flac-dir-finalize': 'deltona.commands.media:flac_dir_finalize_main',
         // git
+        'close-pre-commit-prs': 'deltona.commands.git:close_pre_commit_ci_prs_main',
         'git-checkout-default-branch': 'deltona.commands.git:git_checkout_default_branch_main',
         'git-co-default-branch': 'deltona.commands.git:git_checkout_default_branch_main',
         'git-open': 'deltona.commands.git:git_open_main',

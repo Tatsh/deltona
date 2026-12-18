@@ -9,6 +9,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [unreleased]
 
+### Added
+
+- `close-pre-commit-prs` closes pull requests opened by pre-commit.ci instead of merging them, for
+  repositories where Dependabot updates the pre-commit hooks. pre-commit.ci cannot turn its
+  autoupdate off. The command takes the same options as `merge-pre-commit-prs`, including
+  `--watch` and the service options. The library function is
+  `deltona.git.close_pre_commit_ci_pull_requests`, which raises
+  `deltona.git.PreCommitCICloseError`.
+
+### Changed
+
+- The `-A`, `-N`, and `--watch` help of the bot pull request commands covers closed pull requests.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added

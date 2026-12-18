@@ -32,7 +32,9 @@ from deltona.git import (
     PRE_COMMIT_CI_LOGIN,
     BotMergeError,
     DependabotMergeError,
+    PreCommitCICloseError,
     PreCommitCIMergeError,
+    close_pre_commit_ci_pull_requests,
     convert_git_ssh_url_to_https,
     get_github_default_branch,
     github_token,
@@ -242,7 +244,9 @@ def _daemon_command(program: str, username: str, *, forwarded: Mapping[str, Any]
     return command
 
 
-def _merge_bot_service(program: str) -> Callable[[click.Context, ServiceSettings], ServicePlan]:
+def _merge_bot_service(
+        program: str,
+        verb: str = 'Merge') -> Callable[[click.Context, ServiceSettings], ServicePlan]:
     def build(ctx: click.Context, settings: ServiceSettings) -> ServicePlan:
         params = ctx.params
         username: str = params['username']
@@ -279,7 +283,7 @@ def _merge_bot_service(program: str) -> Callable[[click.Context, ServiceSettings
                                                    sweep=params['sweep']),
                            name=settings.name or _service_name(program, username),
                            options={
-                               'description': f'Merge bot pull requests on GitHub for {username}.',
+                               'description': f'{verb} bot pull requests on GitHub for {username}.',
                                'harden': True,
                                'user': settings.service_user
                            },
@@ -342,7 +346,7 @@ def _merge_options(func: Callable[..., None]) -> Callable[..., None]:
             click.option('-A',
                          '--archive-email',
                          is_flag=True,
-                         help='Archive the Gmail thread for each merged pull request.'),
+                         help='Archive the Gmail thread for each merged or closed pull request.'),
             click.option('--authorize-gmail',
                          callback=_authorize_gmail,
                          expose_value=False,
@@ -376,7 +380,8 @@ def _merge_options(func: Callable[..., None]) -> Callable[..., None]:
             click.option('-N',
                          '--mark-notifications-done',
                          is_flag=True,
-                         help='Mark the GitHub notification for each merged pull request as done.'),
+                         help='Mark the GitHub notification for each merged or closed pull request '
+                         'as done.'),
             click.option('-r',
                          '--repo',
                          'repos',
@@ -392,7 +397,7 @@ def _merge_options(func: Callable[..., None]) -> Callable[..., None]:
             click.option('-w',
                          '--watch',
                          is_flag=True,
-                         help='Run continuously, merging whenever the bot opens a pull request.'),
+                         help='Run continuously, acting whenever the bot opens a pull request.'),
     )):
         func = option(func)
     return func
@@ -488,6 +493,57 @@ def merge_pre_commit_ci_prs_main(
     setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})
     _run_merge_command(merge_pre_commit_ci_pull_requests,
                        PreCommitCIMergeError,
+                       archive_email=archive_email,
+                       base_url=base_url,
+                       bot_login=PRE_COMMIT_CI_LOGIN,
+                       concurrency=concurrency,
+                       delay=delay,
+                       email=email,
+                       mark_notifications_done=mark_notifications_done,
+                       max_concurrent_http_requests=max_concurrent_http_requests,
+                       repos=repos,
+                       sweep=sweep,
+                       username=username,
+                       watch=watch)
+
+
+@click.command(context_settings=CONTEXT_SETTINGS)
+@service_flags(_merge_bot_service('close-pre-commit-prs', 'Close'))
+@_merge_options
+def close_pre_commit_ci_prs_main(
+        username: str,
+        repos: tuple[str, ...] = (),
+        base_url: str | None = None,
+        delay: float = 120,
+        concurrency: int = 1,
+        max_concurrent_http_requests: int = 3,
+        email: str | None = None,
+        # Consumed by the --authorize-gmail callback.
+        client_secret: Path | None = None,  # ruff:ignore[unused-function-argument]
+        sweep: float = DEFAULT_SWEEP_SECONDS,
+        *,
+        archive_email: bool = False,
+        debug: bool = False,
+        mark_notifications_done: bool = False,
+        watch: bool = False) -> None:
+    """
+    Close pull requests made by pre-commit.ci on GitHub.
+
+    pre-commit.ci cannot turn its autoupdate off. This closes its autoupdate pull requests in
+    repositories where Dependabot updates the hooks instead.
+
+    --watch keeps running and closes whenever GitHub notifies about a pull request, and sweeps
+    every repository every --sweep seconds regardless. A notification arrives only for a repository
+    the account is subscribed to and has new pull request notifications enabled for, so the sweep
+    is what makes the daemon correct rather than merely quick.
+
+    A systemd service reads the GitHub token, and the Gmail credentials for --email, from an
+    encrypted credential that --install-service fills from the keyring. The service needs
+    systemd-creds-keyring installed beside deltona.
+    """
+    setup_logging(debug=debug, loggers={'deltona': {}, 'keyring': {}, 'urllib3': {}})
+    _run_merge_command(close_pre_commit_ci_pull_requests,
+                       PreCommitCICloseError,
                        archive_email=archive_email,
                        base_url=base_url,
                        bot_login=PRE_COMMIT_CI_LOGIN,
